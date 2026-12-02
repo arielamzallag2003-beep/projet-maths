@@ -31,12 +31,16 @@
       result: null, hover: null, drag: null, pan: null, seq: 0,
       cam: { x: 0, y: 0 }, width: 4000, // largeur visible en cm, comme OrthoWidth
       construction: { on: false, siteId: -1, step: 0, steps: null, skipped: 0 }, vertices: [], cursorScreen: null, vertexTip: null,
+      points3: [], nextId3: 1, result3: null, coplanar: false,
+      orbit: { yaw: -35, pitch: 24, dist: 6000, target: { x: 0, y: 0, z: 0 } },
     };
+    const is3 = () => S.algo === 'hull3d';
     const stub = location.hash === '#vide';
     const later = (fn) => setTimeout(fn, 0); // comme ExecuteJavascript : asynchrone
 
     /* ---- « C++ » simulé ---- */
     function compute() {
+      if (is3()) { compute3(); return; }
       const P = Geo.unique(S.points), n = S.points.length, t0 = performance.now();
       const res = { algo: S.algo, call: '', ms: 0, n, seq: ++S.seq, firstId: S.points.length ? S.points[0].id : 0, kind: S.algo === 'jarvis' || S.algo === 'graham' ? 'hull' : S.algo === 'voronoi' ? 'voronoi' : 'tri', kernel: S.kernel, hull: [], tris: [], edges: [], counts: { vertices: 0, edges: 0, faces: 0, invalidFaces: 0, invalidEdges: 0, invalidLinks: 0 } };
       res.call = { jarvis: 'ComputeJarvisMarch', graham: 'ComputeGrahamScan', incr: 'IncrementalTriangulation2D', delaunay: 'IncrementalTriangulation2D + FlipEdgesToDelaunay', voronoi: 'ComputeVoronoiHalfPlanes' }[S.algo];
@@ -70,12 +74,49 @@
       later(() => window.onGeomResult(JSON.parse(JSON.stringify(res))));
       draw();
     }
-    const sendPoints = () => later(() => window.onGeomPoints({ points: S.points.map((p) => ({ ...p })) }));
+    // Même format que AGeom3DViewer::ResultToJson
+    function compute3() {
+      const U = Geo3.unique(S.points3), n = S.points3.length, t0 = performance.now();
+      const res = { algo: 'hull3d', kind: 'hull3d', call: S.coplanar ? 'ComputeIncrementalConvexHull3D + ResolveCoplanarFaces' : 'ComputeIncrementalConvexHull3D', ms: 0, n, seq: ++S.seq,
+        firstId: n ? S.points3[0].id : 0, available: !stub, coplanar: S.coplanar, coplanarAvailable: !stub, verts: [], faces: [], counts: { vertices: 0, edges: 0, faces: 0, deleted: 0, badIndex: 0, nonFinite: 0 } };
+      if (U.length >= 4 && !stub) {
+        let F = Geo3.hull(U);
+        if (F) {
+          if (S.coplanar) F = Geo3.flipCoplanar(U, F, Geo3.extent(U));
+          const used = Geo3.vertexSet(F), index = new Map(used.map((i, k) => [i, k]));
+          res.verts = used.map((i) => [U[i].x, U[i].y, U[i].z]);
+          res.faces = F.map((f) => f.map((i) => index.get(i)));
+          res.counts = { vertices: used.length, edges: Geo3.edgesOf(F).size, faces: F.length, deleted: 0, badIndex: 0, nonFinite: 0 };
+        }
+      }
+      res.ms = n >= 4 ? performance.now() - t0 : 0;
+      S.result3 = res;
+      later(() => window.onGeomResult(JSON.parse(JSON.stringify(res))));
+      draw();
+    }
+    const sendPoints = () => later(() => (is3()
+      ? window.onGeomPoints({ dim: 3, points: S.points3.map((p) => ({ ...p })) })
+      : window.onGeomPoints({ points: S.points.map((p) => ({ ...p })) })));
     const changed = () => { sendPoints(); compute(); };
 
     const api = {
       ready() { later(() => window.onGeomState({ algo: S.algo, tool: S.tool, kernel: S.kernel })); changed(); },
-      setalgorithm(id) { S.algo = id; compute(); },
+      setalgorithm(id) {
+        const switched = (id === 'hull3d') !== is3();
+        S.algo = id;
+        if (switched) { S.hover = null; S.drag = null; sendPoints(); document.querySelector('.sim span:last-child').textContent = is3() ? 'Lvl de test · Perspective' : 'Lvl de test · Ortho'; }
+        compute();
+        if (switched) frame();
+      },
+      setpoints3d(packed) {
+        S.points3 = []; S.nextId3 = 1;
+        for (const item of String(packed).split(';')) {
+          const v = item.split(','); if (v.length !== 4) continue;
+          const id = +v[0] || S.nextId3; S.points3.push({ id, x: +v[1], y: +v[2], z: +v[3] }); S.nextId3 = Math.max(S.nextId3, id + 1);
+        }
+        if (is3()) changed();
+      },
+      setcoplanar(on) { S.coplanar = !!on; if (is3()) compute(); },
       setpoints(packed) {
         S.points = []; S.nextId = 1;
         for (const item of String(packed).split(';')) {
@@ -84,7 +125,7 @@
         }
         changed();
       },
-      setlayer(name, on) { S.layers[name] = on; draw(); },
+      setlayer(name, on) { S.layers[name] = on; if (name === 'spin' && on) spin(); draw(); },
       settool(t) { S.tool = t; cv.style.cursor = t === 'del' ? 'not-allowed' : t === 'move' ? 'grab' : 'crosshair'; },
       setkernelmode(on) { S.kernel = on; },
       setconstruction(on, siteId, step) {
@@ -115,6 +156,7 @@
     const toW = (sx, sy) => ({ x: (sx - W / 2) * px() + S.cam.x, y: -(sy - H / 2) * px() + S.cam.y });
     function resize() { dpr = Math.min(window.devicePixelRatio || 1, 2); W = cv.clientWidth; H = cv.clientHeight; cv.width = W * dpr; cv.height = H * dpr; draw(); }
     function frame() {
+      if (is3()) { frame3(); return; }
       let minX = -2000, maxX = 2000, minY = -1500, maxY = 1500;
       if (S.points.length > 1) { const xs = S.points.map((p) => p.x), ys = S.points.map((p) => p.y); minX = Math.min(...xs); maxX = Math.max(...xs); minY = Math.min(...ys); maxY = Math.max(...ys); }
       const sx = Math.max(400, maxX - minX) * 1.25, sy = Math.max(400, maxY - minY) * 1.25, free = Math.max(200, W - panelPx());
@@ -148,6 +190,7 @@
     function draw() {
       if (!W) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (is3()) { draw3(); return; }
       ctx.fillStyle = '#0d1117'; ctx.fillRect(0, 0, W, H); // fond uni, comme une feuille
 
       if (S.layers.grid) {
@@ -272,6 +315,127 @@
       }
     }
 
+    /* ---- Vue 3D : caméra en orbite et rendu à facettes, comme AGeom3DViewer ---- */
+    const FOV = 40 * Math.PI / 180;
+    const V3 = { add: (a, b) => ({ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }), scale: (a, k) => ({ x: a.x * k, y: a.y * k, z: a.z * k }) };
+    function basis() {
+      const o = S.orbit, yaw = o.yaw * Math.PI / 180, pitch = o.pitch * Math.PI / 180;
+      const back = { x: Math.cos(pitch) * Math.cos(yaw), y: Math.cos(pitch) * Math.sin(yaw), z: Math.sin(pitch) };
+      const right = { x: -Math.sin(yaw), y: Math.cos(yaw), z: 0 };
+      const up = { x: back.y * right.z - back.z * right.y, y: back.z * right.x - back.x * right.z, z: back.x * right.y - back.y * right.x };
+      const focal = (H / 2) / Math.tan(FOV / 2), shift = panelPx() / 2;
+      const eye = V3.add(o.target, V3.add(V3.scale(back, o.dist), V3.scale(right, -shift * o.dist / focal)));
+      return { back, right, up, eye, focal, shift };
+    }
+    function project(p, B = basis()) {
+      const d = Geo3.sub(p, B.eye), depth = -Geo3.dot(d, B.back);
+      if (depth <= 1) return null;
+      return { x: W / 2 + B.focal * Geo3.dot(d, B.right) / depth, y: H / 2 - B.focal * Geo3.dot(d, B.up) / depth, depth };
+    }
+    function rayPlane(sx, sy, anchor, B = basis()) {
+      const dir = V3.add(V3.add(V3.scale(B.back, -B.focal), V3.scale(B.right, sx - W / 2)), V3.scale(B.up, H / 2 - sy));
+      const t = Geo3.dot(Geo3.sub(anchor, B.eye), B.back) / Geo3.dot(dir, B.back);
+      return V3.add(B.eye, V3.scale(dir, t));
+    }
+    function frame3() {
+      const P = S.points3;
+      if (!P.length) { S.orbit.target = { x: 0, y: 0, z: 0 }; S.orbit.dist = 6000; draw(); return; }
+      const c = P.reduce((a, p) => V3.add(a, V3.scale(p, 1 / P.length)), { x: 0, y: 0, z: 0 });
+      const radius = Math.max(300, ...P.map((p) => Geo3.len(Geo3.sub(p, c))));
+      const free = Math.max(200, W - panelPx()), fovX = 2 * Math.atan(Math.tan(FOV / 2) * free / H);
+      S.orbit.target = c;
+      S.orbit.dist = radius * 1.2 / Math.sin(Math.min(FOV, fovX) / 2);
+      draw();
+    }
+    let spinning = false;
+    function spin() {
+      if (spinning) return;
+      spinning = true;
+      let last = performance.now();
+      const step = (now) => {
+        if (!S.layers.spin || !is3()) { spinning = false; return; }
+        if (!S.drag && !S.orbitDrag) { S.orbit.yaw += (now - last) * 0.012; draw(); }
+        last = now; requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    }
+    const SPACE = [143, 168, 255], EDGE = [214, 224, 255], LIGHT = { x: -0.45, y: -0.35, z: 0.82 };
+    function draw3() {
+      ctx.fillStyle = '#0d1117'; ctx.fillRect(0, 0, W, H);
+      const B = basis(), r = S.result3, P = S.points3, labelsOn = S.layers.labels && P.length <= 80;
+      const verts = r && r.verts ? r.verts.map((v) => ({ x: v[0], y: v[1], z: v[2] })) : [];
+      const onHull = new Set(verts.map(Geo3.pk));
+
+      if (S.layers.ground && P.length) {
+        const zs = P.map((p) => p.z), c = S.orbit.target, radius = Math.max(300, ...P.map((p) => Geo3.len(Geo3.sub(p, c))));
+        const z0 = Math.min(...zs) - radius * 0.15, step = 200, half = Math.ceil(radius * 3 / step) * step;
+        ctx.lineWidth = 1;
+        for (let k = -half; k <= half; k += step) {
+          for (const [a, b] of [[{ x: c.x + k, y: c.y - half, z: z0 }, { x: c.x + k, y: c.y + half, z: z0 }], [{ x: c.x - half, y: c.y + k, z: z0 }, { x: c.x + half, y: c.y + k, z: z0 }]]) {
+            const pa = project(a, B), pb = project(b, B);
+            if (pa && pb) seg(pa, pb, 1, k === 0 ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.05)');
+          }
+        }
+      }
+
+      const faces = r && r.faces ? r.faces.map((f) => {
+        const a = verts[f[0]], b = verts[f[1]], c = verts[f[2]], n = Geo3.normal(a, b, c), l = Geo3.len(n) || 1;
+        const center = V3.scale(V3.add(V3.add(a, b), c), 1 / 3);
+        return { pts: [a, b, c], n: V3.scale(n, 1 / l), center, front: Geo3.dot(n, Geo3.sub(B.eye, a)) > 0, depth: -Geo3.dot(Geo3.sub(center, B.eye), B.back) };
+      }) : [];
+      const drawPoint = (p, hull) => { const s = project(p, B); if (!s) return; const k = Math.max(0.6, Math.min(1.6, B.focal * 18 / s.depth)); disc(s, 4.8 * k, 'rgba(13,17,23,1)'); disc(s, 3.6 * k, hull ? rgba(HEX.hull, 1) : rgba(HEX.white, 1)); };
+
+      // Un point est caché s'il n'est sommet d'aucune face tournée vers la caméra (faces opaques)
+      const seenKeys = new Set(S.layers.faces ? faces.filter((f) => f.front).flatMap((f) => f.pts.map(Geo3.pk)) : P.map(Geo3.pk));
+      const hidden = (p) => S.layers.faces && faces.length && !seenKeys.has(Geo3.pk(p));
+      for (const p of P) if (hidden(p)) drawPoint(p, onHull.has(Geo3.pk(p)));
+      if (S.layers.faces) {
+        for (const f of faces.filter((x) => x.front).sort((a, b) => b.depth - a.depth)) {
+          const light = Math.max(0, Geo3.dot(f.n, LIGHT)) * 0.75 + Math.max(0, -Geo3.dot(f.n, LIGHT)) * 0.12 + 0.18;
+          const col = SPACE.map((v) => Math.round(Math.min(255, v * light)));
+          const s = f.pts.map((p) => project(p, B));
+          if (s.every(Boolean)) poly(s, `rgba(${col[0]},${col[1]},${col[2]},0.94)`);
+        }
+      }
+      if (S.layers.wire) {
+        const seen = new Set();
+        for (const f of faces) for (let e = 0; e < 3; e++) {
+          const a = f.pts[e], b = f.pts[(e + 1) % 3], k = [Geo3.pk(a), Geo3.pk(b)].sort().join('|');
+          if (seen.has(k)) continue; seen.add(k);
+          const sa = project(a, B), sb = project(b, B);
+          if (sa && sb) seg(sa, sb, f.front || !S.layers.faces ? 1.6 : 1, rgba(EDGE, f.front || !S.layers.faces ? 0.9 : 0.22));
+        }
+      }
+      if (S.layers.normals) {
+        const size = Math.max(60, ...verts.map((v) => Geo3.len(Geo3.sub(v, S.orbit.target)))) * 0.12;
+        for (const f of faces) { const a = project(f.center, B), b = project(V3.add(f.center, V3.scale(f.n, size)), B); if (a && b) { seg(a, b, 1.4, rgba(HEX.tealDeep, f.front ? 0.95 : 0.3)); disc(b, 2.2, rgba(HEX.tealDeep, f.front ? 0.95 : 0.3)); } }
+      }
+      for (const p of P) if (!hidden(p)) drawPoint(p, onHull.has(Geo3.pk(p)));
+      const focus = S.drag || S.hover, fs = focus && project(focus, B);
+      if (fs) ring(fs, 9, 1.5, S.drag ? rgba(HEX.violet, 1) : 'rgba(255,255,255,0.9)');
+
+      ctx.font = '11px Consolas, monospace'; ctx.textBaseline = 'top';
+      if (labelsOn) {
+        const placed = [];
+        for (const p of P.slice().sort((a, b) => (b === focus) - (a === focus))) {
+          const s = project(p, B); if (!s) continue;
+          const text = 'P' + p.id, w = ctx.measureText(text).width, box = { x: s.x + 8, y: s.y - 20, w, h: 13 };
+          if (placed.some((q) => box.x < q.x + q.w + 3 && q.x < box.x + box.w + 3 && box.y < q.y + q.h && q.y < box.y + box.h)) continue;
+          placed.push(box);
+          ctx.fillStyle = 'rgba(0,0,0,0.85)'; ctx.fillText(text, box.x + 1, box.y + 1);
+          ctx.fillStyle = p === focus ? '#ffffff' : hidden(p) ? 'rgba(133,146,165,0.35)' : 'rgba(133,146,165,0.95)'; ctx.fillText(text, box.x, box.y);
+        }
+      }
+      // Repère : X rouge, Y vert, Z bleu, en bas à droite
+      const o = { x: W - 56, y: H - 56 };
+      for (const [axis, color, name] of [[{ x: 1, y: 0, z: 0 }, '#ff5d5d', 'X'], [{ x: 0, y: 1, z: 0 }, '#6fdc95', 'Y'], [{ x: 0, y: 0, z: 1 }, '#5fa8ff', 'Z']]) {
+        const e = { x: o.x + Geo3.dot(axis, B.right) * 30, y: o.y - Geo3.dot(axis, B.up) * 30 };
+        seg(o, e, 2, color); ctx.fillStyle = color; ctx.fillText(name, e.x + 3, e.y - 6);
+      }
+    }
+    const nearest3 = (sx, sy) => { const B = basis(); let best = null, bd = 14; for (const p of S.points3) { const s = project(p, B); if (!s) continue; const d = Math.hypot(s.x - sx, s.y - sy); if (d < bd) { bd = d; best = p; } } return best; };
+    const remove3 = (p) => { S.points3 = S.points3.filter((q) => q !== p); S.hover = null; later(() => window.onGeomHover(-1)); changed(); };
+
     /* ---- Construction pas à pas (comme AGeomVisualizer) ---- */
     function buildSteps() {
       const C = S.construction;
@@ -297,6 +461,15 @@
     const nearest = (sx, sy) => { let best = null, bd = 14; for (const p of S.points) { const s = toS(p), d = Math.hypot(s.x - sx, s.y - sy); if (d < bd) { bd = d; best = p; } } return best; };
     const remove = (p) => { S.points = S.points.filter((q) => q !== p); S.hover = null; later(() => window.onGeomHover(-1)); changed(); };
     cv.addEventListener('mousedown', (e) => {
+      if (is3()) {
+        if (e.button === 1) { e.preventDefault(); S.pan = { x: e.clientX, y: e.clientY, target: { ...S.orbit.target } }; return; }
+        if (e.button !== 0) return;
+        const hit = nearest3(e.offsetX, e.offsetY);
+        if (S.tool === 'del') { if (hit) remove3(hit); return; }
+        if (hit) { S.drag = hit; return; }
+        S.orbitDrag = { x: e.clientX, y: e.clientY, yaw: S.orbit.yaw, pitch: S.orbit.pitch, moved: false, sx: e.offsetX, sy: e.offsetY };
+        return;
+      }
       if (e.button === 1) { e.preventDefault(); S.pan = { x: e.clientX, y: e.clientY, cam: { ...S.cam } }; return; }
       if (e.button !== 0) return;
       const hit = nearest(e.offsetX, e.offsetY);
@@ -305,6 +478,24 @@
       if (S.tool === 'add') { const w = toW(e.offsetX, e.offsetY); S.points.push({ id: S.nextId++, x: Math.round(w.x), y: Math.round(w.y) }); changed(); }
     });
     window.addEventListener('mousemove', (e) => {
+      if (is3()) {
+        if (S.pan) {
+          const B = basis(), k = S.orbit.dist / B.focal;
+          S.orbit.target = V3.add(S.pan.target, V3.add(V3.scale(B.right, -(e.clientX - S.pan.x) * k), V3.scale(B.up, (e.clientY - S.pan.y) * k)));
+          draw(); return;
+        }
+        const O = S.orbitDrag;
+        if (O) {
+          if (Math.hypot(e.clientX - O.x, e.clientY - O.y) > 4) O.moved = true;
+          if (O.moved) { S.orbit.yaw = O.yaw - (e.clientX - O.x) * 0.3; S.orbit.pitch = Math.max(-85, Math.min(85, O.pitch + (e.clientY - O.y) * 0.3)); draw(); }
+          return;
+        }
+        if (e.target !== cv && !S.drag) return;
+        const rect = cv.getBoundingClientRect(), sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+        if (S.drag) { const q = rayPlane(sx, sy, S.drag); S.drag.x = Math.round(q.x); S.drag.y = Math.round(q.y); S.drag.z = Math.round(q.z); changed(); return; }
+        const h = nearest3(sx, sy); if (h !== S.hover) { S.hover = h; later(() => window.onGeomHover(h ? h.id : -1)); draw(); }
+        return;
+      }
       if (S.pan) { S.cam = { x: S.pan.cam.x - (e.clientX - S.pan.x) * px(), y: S.pan.cam.y + (e.clientY - S.pan.y) * px() }; draw(); return; }
       if (e.target !== cv && !S.drag) return;
       const rect = cv.getBoundingClientRect(), sx = e.clientX - rect.left, sy = e.clientY - rect.top, w = toW(sx, sy);
@@ -314,11 +505,20 @@
       const h = nearest(sx, sy); if (h !== S.hover) { S.hover = h; later(() => window.onGeomHover(h ? h.id : -1)); }
       draw();
     });
-    window.addEventListener('mouseup', () => { S.drag = null; S.pan = null; draw(); });
+    window.addEventListener('mouseup', () => {
+      const O = S.orbitDrag;
+      if (O && !O.moved && S.tool === 'add') { const q = rayPlane(O.sx, O.sy, S.orbit.target); S.points3.push({ id: S.nextId3++, x: Math.round(q.x), y: Math.round(q.y), z: Math.round(q.z) }); changed(); }
+      S.orbitDrag = null; S.drag = null; S.pan = null; draw();
+    });
     cv.addEventListener('mouseleave', () => { S.cursorScreen = null; draw(); });
-    cv.addEventListener('contextmenu', (e) => { e.preventDefault(); const p = nearest(e.offsetX, e.offsetY); if (p) remove(p); });
+    cv.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      if (is3()) { const p = nearest3(e.offsetX, e.offsetY); if (p) remove3(p); return; }
+      const p = nearest(e.offsetX, e.offsetY); if (p) remove(p);
+    });
     cv.addEventListener('wheel', (e) => {
       e.preventDefault();
+      if (is3()) { S.orbit.dist = Math.min(200000, Math.max(300, S.orbit.dist * (e.deltaY < 0 ? 1 / 1.15 : 1.15))); draw(); return; }
       const c = toW(e.offsetX, e.offsetY), old = S.width;
       S.width = Math.min(200000, Math.max(200, S.width * (e.deltaY < 0 ? 1 / 1.15 : 1.15)));
       const k = S.width / old; S.cam = { x: c.x - (c.x - S.cam.x) * k, y: c.y - (c.y - S.cam.y) * k }; draw();

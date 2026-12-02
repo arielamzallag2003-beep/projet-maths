@@ -417,3 +417,214 @@ function checkVoronoi(res, points, add, refDelaunay) {
         : `${T.length} triangles (2n − 2 − b = ${2 * n - 2 - b})${outside ? `, dont ${outside} avec un centre hors du cadre` : ''}.`);
   if (!outside && !cocircular) add(e === 3 * n - 3 - b, 'Dualité : une arête par arête de Delaunay', `${e} / ${3 * n - 3 - b}`, '3n − 3 − b');
 }
+
+/* =====================================================================
+   Géométrie 3D de référence : nuages, enveloppe convexe, vérifications.
+   Repère du cours (main droite, z en haut). Une face [a, b, c] est en sens
+   trigonométrique vue de l'extérieur : sa normale (b − a) × (c − a) sort.
+   ===================================================================== */
+const Geo3 = (() => {
+  const sub = (a, b) => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
+  const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
+  const cross = (a, b) => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
+  const len = (a) => Math.sqrt(dot(a, a));
+  const normal = (a, b, c) => cross(sub(b, a), sub(c, a));
+  const orient = (a, b, c, d) => dot(normal(a, b, c), sub(d, a));
+  const pk = (p) => (+p.x).toFixed(2) + ',' + (+p.y).toFixed(2) + ',' + (+p.z).toFixed(2);
+
+  function unique(P) { const seen = new Set(); return P.filter((p) => { const k = pk(p); if (seen.has(k)) return false; seen.add(k); return true; }); }
+
+  function extent(P) {
+    if (!P.length) return 1;
+    const lo = { x: Infinity, y: Infinity, z: Infinity }, hi = { x: -Infinity, y: -Infinity, z: -Infinity };
+    for (const p of P) for (const k of ['x', 'y', 'z']) { lo[k] = Math.min(lo[k], p[k]); hi[k] = Math.max(hi[k], p[k]); }
+    return Math.max(1, len(sub(hi, lo)));
+  }
+
+  // Nuages types. kind, n, seed -> [{x, y, z}] (sans id), en cm
+  function cloud(kind, n, seed) {
+    const R = Geo.rng(seed), out = [];
+    const gauss = () => { let u = 0, v = 0; while (!u) u = R(); while (!v) v = R(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
+    const add = (x, y, z) => out.push({ x: Math.round(x), y: Math.round(y), z: Math.round(z) });
+    const onSphere = (r) => { const z = R() * 2 - 1, a = R() * 2 * Math.PI, s = Math.sqrt(1 - z * z); return [Math.cos(a) * s * r, Math.sin(a) * s * r, z * r]; };
+    switch (kind) {
+      case 'ball': for (let i = 0; i < n; i++) { const [x, y, z] = onSphere(1200 * Math.cbrt(R())); add(x, y, z); } break;
+      case 'sphere': for (let i = 0; i < n; i++) { const [x, y, z] = onSphere(1200); add(x, y, z); } break;
+      case 'cube': for (let i = 0; i < n; i++) add((R() - 0.5) * 2000, (R() - 0.5) * 2000, (R() - 0.5) * 2000); break;
+      case 'gauss': for (let i = 0; i < n; i++) add(gauss() * 600, gauss() * 450, gauss() * 350); break;
+      case 'four': add(-900, -600, -500); add(900, -500, -400); add(0, 900, -450); add(100, 0, 900); break;
+      case 'tetra': {
+        const C = [[-1000, -700, -600], [1000, -700, -600], [0, 1100, -600], [0, 0, 1100]];
+        C.forEach((c) => add(...c));
+        for (let i = 4; i < Math.max(8, n); i++) { let a = R(), b = R(), c = R(); if (a + b + c > 1) { a = 1 - a; b = 1 - b; c = 1 - c; if (a + b + c > 1) { const s = a + b + c; a /= s * 1.01; b /= s * 1.01; c /= s * 1.01; } } const d = 1 - a - b - c; add(...[0, 1, 2].map((k) => C[0][k] * d + C[1][k] * a + C[2][k] * b + C[3][k] * c)); }
+        break;
+      }
+      case 'boxgrid': { const c = Math.max(2, Math.min(5, Math.round(Math.cbrt(n)))), s = 1800 / c; for (let i = 0; i <= c; i++) for (let j = 0; j <= c; j++) for (let k = 0; k <= c; k++) if (i === 0 || j === 0 || k === 0 || i === c || j === c || k === c) add((i - c / 2) * s, (j - c / 2) * s, (k - c / 2) * s); break; }
+      case 'flat': for (let i = 0; i < Math.max(4, Math.min(n, 40)); i++) { const a = R() * 2 * Math.PI, r = Math.sqrt(R()) * 1200, x = 2 * Math.round(Math.cos(a) * r / 2); out.push({ x, y: Math.round(Math.sin(a) * r * 0.7), z: x / 2 }); } break;
+      case 'duplicates': for (let i = 0; i < Math.max(6, Math.min(n, 30)); i++) { const [x, y, z] = onSphere(1000 * Math.cbrt(R())); add(x, y, z); } out.push({ ...out[0] }, { ...out[1] }, { ...out[2] }); break;
+    }
+    return out;
+  }
+
+  // Enveloppe incrémentale : les faces vues par un point sont retirées, l'horizon est relié au point.
+  // Renvoie des faces [i, j, k] (indices dans P) orientées vers l'extérieur, ou null si tout est coplanaire.
+  function hull(P) {
+    const n = P.length;
+    if (n < 4) return null;
+    const L = extent(P), eps = 1e-9 * L * L * L;
+    let i1 = 0, i2 = -1, i3 = -1, best = 0;
+    for (let i = 1; i < n; i++) { const d = len(sub(P[i], P[0])); if (d > best) { best = d; i1 = i; } }
+    best = 0;
+    for (let i = 0; i < n; i++) { const a = len(normal(P[0], P[i1], P[i])); if (a > best) { best = a; i2 = i; } }
+    if (i2 < 0 || best <= 1e-9 * L * L) return null;
+    best = 0;
+    for (let i = 0; i < n; i++) { const v = Math.abs(orient(P[0], P[i1], P[i2], P[i])); if (v > best) { best = v; i3 = i; } }
+    if (i3 < 0 || best <= eps) return null;
+
+    const seed = [0, i1, i2, i3], inside = { x: 0, y: 0, z: 0 };
+    for (const i of seed) { inside.x += P[i].x / 4; inside.y += P[i].y / 4; inside.z += P[i].z / 4; }
+    let faces = [];
+    const addFace = (a, b, c) => faces.push(orient(P[a], P[b], P[c], inside) > 0 ? [a, c, b] : [a, b, c]);
+    addFace(0, i1, i2); addFace(0, i1, i3); addFace(0, i2, i3); addFace(i1, i2, i3);
+
+    for (let p = 0; p < n; p++) {
+      if (seed.includes(p)) continue;
+      const seen = faces.filter((f) => orient(P[f[0]], P[f[1]], P[f[2]], P[p]) > eps);
+      if (!seen.length) continue;
+      const directed = new Set();
+      for (const f of seen) for (let e = 0; e < 3; e++) directed.add(f[e] + '>' + f[(e + 1) % 3]);
+      const horizon = [];
+      for (const f of seen) for (let e = 0; e < 3; e++) { const a = f[e], b = f[(e + 1) % 3]; if (!directed.has(b + '>' + a)) horizon.push([a, b]); }
+      const gone = new Set(seen);
+      faces = faces.filter((f) => !gone.has(f));
+      for (const [a, b] of horizon) faces.push([a, b, p]);
+    }
+    return faces;
+  }
+
+  const vertexSet = (faces) => [...new Set(faces.flat())];
+  function edgesOf(faces) {
+    const map = new Map();
+    faces.forEach((f, fi) => { for (let e = 0; e < 3; e++) { const a = f[e], b = f[(e + 1) % 3], k = a < b ? a + '-' + b : b + '-' + a; (map.get(k) || map.set(k, []).get(k)).push({ fi, a, b }); } });
+    return map;
+  }
+
+  // Deux faces adjacentes dans un même plan, et le critère de Delaunay 2D pour leur arête commune
+  function coplanarPairs(V, faces, L) {
+    const out = [];
+    for (const list of edgesOf(faces).values()) {
+      if (list.length !== 2) continue;
+      const [f, g] = [faces[list[0].fi], faces[list[1].fi]];
+      const nf = normal(V[f[0]], V[f[1]], V[f[2]]), ng = normal(V[g[0]], V[g[1]], V[g[2]]);
+      const lf = len(nf), lg = len(ng);
+      if (!lf || !lg || dot(nf, ng) / (lf * lg) < 1 - 1e-9) continue;
+      const opposite = g.find((i) => !f.includes(i));
+      if (opposite === undefined) continue;
+      out.push({ f, opposite, empty: !inCircumsphere2D(V[f[0]], V[f[1]], V[f[2]], V[opposite], nf, L) });
+    }
+    return out;
+  }
+  function inCircumsphere2D(a, b, c, d, n, L) {
+    // Dans le plan de (a, b, c) : base orthonormée (u, v), puis le test du cercle circonscrit 2D
+    const u0 = sub(b, a), lu = len(u0), u = { x: u0.x / lu, y: u0.y / lu, z: u0.z / lu };
+    const w = cross(n, u), lw = len(w), v = { x: w.x / lw, y: w.y / lw, z: w.z / lw };
+    const to2 = (p) => ({ x: dot(sub(p, a), u), y: dot(sub(p, a), v) });
+    const A = to2(a), B = to2(b), C = to2(c), D = to2(d);
+    const s = Geo.orient(A, B, C) > 0 ? Geo.inCircle(A, B, C, D) : Geo.inCircle(A, C, B, D);
+    return s > 1e-9 * L * L * L * L;
+  }
+
+  // Partie 2 : flips de Delaunay 2D entre faces voisines d'un même plan (même résultat attendu que ResolveCoplanarFaces)
+  function flipCoplanar(V, faces, L) {
+    const F = faces.map((f) => f.slice());
+    for (let guard = 0; guard < 4 * F.length + 16; guard++) {
+      const bad = coplanarPairs(V, F, L).find((p) => !p.empty);
+      if (!bad) break;
+      const fi = F.findIndex((f) => f === bad.f || (f[0] === bad.f[0] && f[1] === bad.f[1] && f[2] === bad.f[2]));
+      const f = F[fi], d = bad.opposite;
+      let e = 0;
+      while (e < 3 && !F.some((g) => g !== f && g.includes(f[e]) && g.includes(f[(e + 1) % 3]) && g.includes(d))) e++;
+      if (e === 3) break;
+      const u = f[e], v = f[(e + 1) % 3], w = f[(e + 2) % 3];
+      const gi = F.findIndex((g) => g !== f && g.includes(u) && g.includes(v) && g.includes(d));
+      F[fi] = [u, d, w];
+      F[gi] = [d, v, w];
+    }
+    return F;
+  }
+
+  return { pk, unique, extent, cloud, hull, vertexSet, edgesOf, coplanarPairs, flipCoplanar, orient, normal, dot, sub, len };
+})();
+
+/* ---------- Vérifications d'une enveloppe 3D renvoyée par le C++ ---------- */
+function runChecks3D(res, rawPoints) {
+  const points = Geo3.unique(rawPoints), n = points.length, out = [];
+  if (!res || n < 4) return out;
+  const add = (ok, label, value, hint) => out.push({ ok, label, value, hint });
+  const plural = (k, word) => `${k} ${word}${k > 1 ? 's' : ''}`;
+  const c = res.counts || {};
+
+  if (rawPoints.length !== n) add(null, 'Doublons dans l\'entrée', `${rawPoints.length - n} ignoré${rawPoints.length - n > 1 ? 's' : ''}`, 'Les tests comptent chaque position une seule fois ; la fonction doit supporter les doublons sans planter.');
+  if (c.nonFinite) add(false, 'Coordonnées valides (pas de NaN)', `${c.nonFinite} invalide${c.nonFinite > 1 ? 's' : ''}`, 'Une division par zéro a produit NaN ou l\'infini ; remplacé par 0 pour l\'affichage.');
+  if (!res.available) {
+    add(false, 'UConvexHull3D présente dans le projet', 'absente', 'ComputeIncrementalConvexHull3D introuvable : la branche Enzo/Algos3D n\'est pas encore fusionnée, ou ne compile pas.');
+    return out;
+  }
+
+  const L = Geo3.extent(points), tol = 1e-6 * L, V = res.verts, F = res.faces;
+  const refFaces = Geo3.hull(points), flat = !refFaces;
+  add(F.length > 0 || flat, 'La fonction renvoie des faces', plural(F.length, 'face'),
+      F.length ? '' : flat ? '' : 'Aucune face : la fonction est sans doute encore à écrire.');
+  if (flat) { add(null, 'Points tous coplanaires', 'pas de volume', 'Aucune enveloppe 3D possible : la fonction doit s\'arrêter sans planter.'); return out; }
+  if (!F.length) return out;
+
+  add(!c.badIndex, 'Indices de sommets valides', c.badIndex ? `${c.badIndex} hors du tableau` : 'oui', c.badIndex ? 'Une face désigne un sommet qui n\'existe pas (tableau compacté sans remettre les indices à jour ?).' : '');
+  if (c.deleted) add(false, 'Aucune face supprimée renvoyée', plural(c.deleted, 'face'), 'Des faces marquées bIsDeleted restent dans OutFaces.');
+
+  const fromInput = V.filter((v) => !points.some((p) => Math.abs(p.x - v.x) < 0.01 && Math.abs(p.y - v.y) < 0.01 && Math.abs(p.z - v.z) < 0.01)).length;
+  add(fromInput === 0, 'Sommets pris parmi les points d\'entrée', fromInput ? `${fromInput} inconnu${fromInput > 1 ? 's' : ''}` : 'oui', '');
+
+  const flatFaces = F.filter((f) => Geo3.len(Geo3.normal(V[f[0]], V[f[1]], V[f[2]])) <= tol * L).length;
+  add(flatFaces === 0, 'Aucune face plate', flatFaces ? plural(flatFaces, 'face') : 'oui', flatFaces ? 'Trois sommets confondus ou alignés.' : '');
+
+  const edges = Geo3.edgesOf(F);
+  let open = 0, wrongWay = 0;
+  for (const list of edges.values()) {
+    if (list.length !== 2) { open++; continue; }
+    if (list[0].a === list[1].a) wrongWay++;
+  }
+  add(open === 0, 'Surface fermée : 2 faces par arête', open ? plural(open, 'arête') : 'oui', open ? 'Un trou ou une face en double : l\'horizon n\'a pas été entièrement reconnecté.' : '');
+  add(wrongWay === 0, 'Orientation cohérente des faces', wrongWay ? plural(wrongWay, 'arête') : 'oui', wrongWay ? 'Deux faces voisines parcourent leur arête commune dans le même sens.' : '');
+
+  const used = Geo3.vertexSet(F), center = used.reduce((s, i) => ({ x: s.x + V[i].x / used.length, y: s.y + V[i].y / used.length, z: s.z + V[i].z / used.length }), { x: 0, y: 0, z: 0 });
+  const inward = F.filter((f) => Geo3.orient(V[f[0]], V[f[1]], V[f[2]], center) > 0).length;
+  add(inward === 0, 'Normales vers l\'extérieur', inward ? plural(inward, 'face') : 'oui', inward ? 'Sommets dans le sens horaire vu de l\'extérieur.' : '');
+
+  let outside = 0;
+  for (const p of points) {
+    if (F.some((f) => { const nrm = Geo3.normal(V[f[0]], V[f[1]], V[f[2]]), l = Geo3.len(nrm); return l > 0 && Geo3.dot(nrm, Geo3.sub(p, V[f[0]])) / l > tol; })) outside++;
+  }
+  add(outside === 0, 'Convexe et contient tous les points', outside ? `${outside} dehors` : `${n}/${n}`, outside ? 'Un point est devant une face : il manque des faces, ou une face vue n\'a pas été retirée.' : '');
+
+  const E = edges.size;
+  add(used.length - E + F.length === 2, 'Euler : S − A + F = 2', `${used.length} − ${E} + ${F.length} = ${used.length - E + F.length}`, '');
+  add(F.length === 2 * used.length - 4, 'Triangles : F = 2S − 4', `${F.length} = ${2 * used.length - 4}`, '');
+  if (c.edges) add(c.edges === E, 'Arêtes renvoyées = arêtes des faces', `${c.edges} / ${E}`, c.edges > E ? 'Des arêtes sans face restent dans OutEdges.' : '');
+
+  const refVerts = Geo3.vertexSet(refFaces).map((i) => Geo3.pk(points[i])), outKeys = new Set(used.map((i) => Geo3.pk(V[i])));
+  const missing = refVerts.filter((k) => !outKeys.has(k)).length;
+  add(missing === 0, 'Tous les sommets extrêmes (référence JS)', missing ? `${missing} manquant${missing > 1 ? 's' : ''}` : `${refVerts.length} / ${refVerts.length}`, missing ? 'Un point hors de l\'enveloppe n\'a pas été inséré.' : '');
+  const refPlanes = refFaces.map((f) => { const nrm = Geo3.normal(points[f[0]], points[f[1]], points[f[2]]), l = Geo3.len(nrm); return { nrm, l, a: points[f[0]] }; });
+  const inner = used.filter((i) => refPlanes.every((pl) => Geo3.dot(pl.nrm, Geo3.sub(V[i], pl.a)) / pl.l < -tol)).length;
+  add(inner === 0, 'Aucun sommet intérieur', inner ? plural(inner, 'sommet') : 'oui', inner ? 'Un point à l\'intérieur du volume a été gardé comme sommet.' : '');
+
+  const pairs = Geo3.coplanarPairs(V, F, L);
+  if (res.coplanar) {
+    const bad = pairs.filter((p) => !p.empty).length;
+    add(bad === 0, 'Faces coplanaires : critère de Delaunay 2D', pairs.length ? (bad ? `${bad} / ${pairs.length} paires` : `${pairs.length} paire${pairs.length > 1 ? 's' : ''} conformes`) : 'aucune paire',
+        bad ? 'Le sommet opposé est dans le cercle circonscrit : l\'arête aurait dû être flippée.' : '');
+  } else if (pairs.length) {
+    add(null, 'Paires de faces coplanaires', `${pairs.length}`, 'Activer « Faces coplanaires » (partie 2) pour appeler ResolveCoplanarFaces et vérifier le critère de Delaunay 2D.');
+  }
+  return out;
+}
