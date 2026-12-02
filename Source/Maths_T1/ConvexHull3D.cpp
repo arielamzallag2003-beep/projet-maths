@@ -31,6 +31,30 @@ namespace
 		}
 		return Sum / static_cast<float>(ActiveVerts.Num());
 	}
+
+	// Critère de Delaunay 2D (déterminant du cercle circonscrit) avec une marge relative aux arrondis :
+	// quatre points cocycliques (les coins d'un carré) ne déclenchent pas de flip, sinon l'arête est
+	// flippée dans un sens puis dans l'autre jusqu'à la limite d'itérations
+	bool IsClearlyInsideCircumcircle(const FVector& A, const FVector& B, const FVector& C, const FVector& P)
+	{
+		const double Orient = (B.X - A.X) * (C.Y - A.Y) - (B.Y - A.Y) * (C.X - A.X);
+		if (FMath::Abs(Orient) <= KINDA_SMALL_NUMBER)
+		{
+			return false;
+		}
+
+		const double AX = A.X - P.X, AY = A.Y - P.Y;
+		const double BX = B.X - P.X, BY = B.Y - P.Y;
+		const double CX = C.X - P.X, CY = C.Y - P.Y;
+		const double A2 = AX * AX + AY * AY;
+		const double B2 = BX * BX + BY * BY;
+		const double C2 = CX * CX + CY * CY;
+
+		// Positif si P est dans le cercle circonscrit de (A, B, C) parcouru dans le sens trigonométrique
+		const double Det = A2 * (BX * CY - BY * CX) - B2 * (AX * CY - AY * CX) + C2 * (AX * BY - AY * BX);
+		const double Scale = FMath::Max3(A2, B2, C2);
+		return Det * FMath::Sign(Orient) > 1e-9 * Scale * Scale;
+	}
 }
 
 // return positif -> D est visible, return négatif -> D est invisible, return 0 -> les 4 points sont coplanaire
@@ -575,7 +599,9 @@ void UConvexHull3D::FindAndFuseEdges(
 	TArray<FFace3D>& Faces,
 	int32 VertexID)
 {
-	for (int32& EID1 : Vertices[VertexID].IncidentEdgeIDs)
+	// Copie : ReplaceEdgeReference retire des arêtes de cette liste pendant le parcours
+	const TArray<int32> IncidentEdges = Vertices[VertexID].IncidentEdgeIDs;
+	for (int32 EID1 : IncidentEdges)
 	{
 		FEdge3D& Edge1 = Edges[EID1];
 		if (Edge1.bIsDeleted)
@@ -583,10 +609,10 @@ void UConvexHull3D::FindAndFuseEdges(
 			continue;
 		}
 
-		for (int32& EID2 : Vertices[VertexID].IncidentEdgeIDs)
+		for (int32 EID2 : IncidentEdges)
 		{
 			FEdge3D& Edge2 = Edges[EID2];
-			if (Edge2.bIsDeleted || EID1 == EID2)
+			if (Edge1.bIsDeleted || Edge2.bIsDeleted || EID1 == EID2)
 			{
 				continue;
 			}
@@ -884,7 +910,7 @@ void UConvexHull3D::ResolveCoplanarFaces(
 
 			// Critère de Delaunay 2D : si Opp2 est dans le cercle circonscrit de (V1, V2, Opp1),
 			// la diagonale (Opp1, Opp2) est préférable à (V1, V2)
-			if (UGeometryMathLibrary::IsInsideCircumcircle(P_V1, P_V2, P_Opp1, P_Opp2))
+			if (IsClearlyInsideCircumcircle(P_V1, P_V2, P_Opp1, P_Opp2))
 			{
 				// Vérifie que le quadrilatère (V1, Opp1, V2, Opp2) est convexe pour que le flip soit valide
 				const double Cross1 =
@@ -900,12 +926,17 @@ void UConvexHull3D::ResolveCoplanarFaces(
 					continue;
 				}
 
+				// Copie des sommets : CreateOrientedFace peut ajouter une arête et réallouer Edges,
+				// la référence Edge ne doit plus être lue après le premier appel
+				const int32 EdgeV1 = Edge.V1_ID;
+				const int32 EdgeV2 = Edge.V2_ID;
+
 				// Remplace les 2 anciennes faces par 2 nouvelles faces partageant l'arête (Opp1, Opp2)
 				RemoveFace(Vertices, Edges, Faces, Face1ID);
 				RemoveFace(Vertices, Edges, Faces, Face2ID);
 
-				CreateOrientedFace(Vertices, Edges, Faces, Opp1, Opp2, Edge.V1_ID, InteriorPoint);
-				CreateOrientedFace(Vertices, Edges, Faces, Opp1, Opp2, Edge.V2_ID, InteriorPoint);
+				CreateOrientedFace(Vertices, Edges, Faces, Opp1, Opp2, EdgeV1, InteriorPoint);
+				CreateOrientedFace(Vertices, Edges, Faces, Opp1, Opp2, EdgeV2, InteriorPoint);
 
 				bFlipped = true;
 				break; // Redémarre le balayage proprement avec l'incidence mise à jour
