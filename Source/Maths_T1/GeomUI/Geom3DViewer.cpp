@@ -126,8 +126,8 @@ AGeom3DViewer::AGeom3DViewer()
 		return Light;
 	};
 	KeyLight = MakeLight(TEXT("KeyLight"), FRotator(-52.f, 35.f, 0.f), 6.f, FLinearColor(1.f, 0.96f, 0.9f), true);
-	FillLight = MakeLight(TEXT("FillLight"), FRotator(-18.f, 215.f, 0.f), 1.8f, FLinearColor(0.72f, 0.8f, 1.f), false);
-	RimLight = MakeLight(TEXT("RimLight"), FRotator(40.f, 125.f, 0.f), 0.9f, FLinearColor(0.85f, 0.88f, 1.f), false);
+	FillLight = MakeLight(TEXT("FillLight"), FRotator(-18.f, 215.f, 0.f), 2.4f, FLinearColor(0.72f, 0.8f, 1.f), false);
+	RimLight = MakeLight(TEXT("RimLight"), FRotator(40.f, 125.f, 0.f), 1.2f, FLinearColor(0.85f, 0.88f, 1.f), false);
 
 	Layers.Add(TEXT("faces"), true);
 	Layers.Add(TEXT("wire"), true);
@@ -586,6 +586,9 @@ void AGeom3DViewer::UpdateCamera()
 	const double HalfWidth = Distance * FMath::Tan(FMath::DegreesToRadians(FieldOfView * 0.5));
 	const double Shift = ViewportSize.X > 0.0 ? PanelPx / ViewportSize.X * HalfWidth : 0.0;
 	Camera->SetWorldLocationAndRotation(Target - Forward * Distance - Right * Shift, Rotation);
+
+	// La lumière d'appoint suit la caméra : une face tournée vers l'écran n'est jamais noire
+	FillLight->SetWorldRotation(Rotation + FRotator(-15.f, 25.f, 0.f));
 }
 
 void AGeom3DViewer::Orbit(const FVector2D& DeltaPixels)
