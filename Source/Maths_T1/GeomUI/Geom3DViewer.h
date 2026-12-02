@@ -143,6 +143,7 @@ private:
 	double LastMs = 0.0;
 	int32 ResultSeq = 0;
 	bool bPendingMove = false;
+	bool bGroundPlaced = false;
 
 	FVector Target = FVector::ZeroVector;
 	float Yaw = -125.f;

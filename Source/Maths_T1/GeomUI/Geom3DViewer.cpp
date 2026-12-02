@@ -304,6 +304,7 @@ void AGeom3DViewer::SetAllPoints(const TArray<int32>& Ids, const TArray<FVector>
 	}
 	HoverId = INDEX_NONE;
 	DragId = INDEX_NONE;
+	bGroundPlaced = false;
 	OnPointsChanged.Broadcast();
 	Recompute();
 }
@@ -418,9 +419,14 @@ void AGeom3DViewer::Rebuild()
 	{
 		MinZ = FMath::Min(MinZ, ToWorld(P).Z);
 	}
-	const double GroundSize = Radius * 7.0;
-	Ground->SetWorldLocation(FVector(Center.X, Center.Y, MinZ - Radius * 0.18));
-	Ground->SetWorldScale3D(FVector(GroundSize / 100.0, GroundSize / 100.0, 1.0));
+	// Le sol se place pour un nouveau nuage, puis ne bouge plus, sauf pour rester sous un point qu'on descend
+	if (!bGroundPlaced || MinZ < Ground->GetComponentLocation().Z)
+	{
+		bGroundPlaced = true;
+		const double GroundSize = Radius * 7.0;
+		Ground->SetWorldLocation(FVector(Center.X, Center.Y, MinZ - Radius * 0.18));
+		Ground->SetWorldScale3D(FVector(GroundSize / 100.0, GroundSize / 100.0, 1.0));
+	}
 
 	ApplyVisibility();
 }
