@@ -109,7 +109,9 @@ void UGeomBridge::SetUiScale(float Scale)
 	UiScale = Scale;
 	if (bReady)
 	{
-		Exec(FString::Printf(TEXT("document.documentElement.style.setProperty('--ui-scale','%.3f')"), UiScale));
+		// CEF applique en plus l'échelle d'affichage de Windows (devicePixelRatio) : on la retire
+		// pour que la page garde la taille du panneau, sinon elle déborde et se fait rogner.
+		Exec(FString::Printf(TEXT("document.documentElement.style.setProperty('--ui-scale',String(%.3f/(window.devicePixelRatio||1)))"), UiScale));
 	}
 }
 
