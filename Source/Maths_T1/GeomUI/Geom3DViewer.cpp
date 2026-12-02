@@ -104,7 +104,8 @@ AGeom3DViewer::AGeom3DViewer()
 	Ground->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Ground->SetCastShadow(false);
 
-	auto MakeLight = [this](const TCHAR* Name, const FRotator& Direction, float Lux, const FLinearColor& Color, bool bShadow)
+	// Une seule lumière principale (ombres, brouillard, translucide) : priorité de la clé au-dessus des deux autres
+	auto MakeLight = [this](const TCHAR* Name, const FRotator& Direction, float Lux, const FLinearColor& Color, bool bMain)
 	{
 		UDirectionalLightComponent* Light = CreateDefaultSubobject<UDirectionalLightComponent>(Name);
 		Light->SetupAttachment(RootComponent);
@@ -112,7 +113,8 @@ AGeom3DViewer::AGeom3DViewer()
 		Light->SetRelativeRotation(Direction);
 		Light->SetIntensity(Lux);
 		Light->SetLightColor(Color);
-		Light->SetCastShadows(bShadow);
+		Light->SetCastShadows(bMain);
+		Light->ForwardShadingPriority = bMain ? 1 : 0;
 		return Light;
 	};
 	KeyLight = MakeLight(TEXT("KeyLight"), FRotator(-52.f, 35.f, 0.f), 6.f, FLinearColor(1.f, 0.96f, 0.9f), true);
