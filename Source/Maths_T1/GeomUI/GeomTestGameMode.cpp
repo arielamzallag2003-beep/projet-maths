@@ -1,4 +1,5 @@
 #include "GeomTestGameMode.h"
+#include "Geom3DViewer.h"
 #include "GeomBridge.h"
 #include "GeomHUD.h"
 #include "GeomTestPawn.h"
@@ -39,11 +40,21 @@ void AGeomTestGameMode::BeginPlay()
 	{
 		Visualizer = World->SpawnActor<AGeomVisualizer>();
 	}
+	for (TActorIterator<AGeom3DViewer> It(World); It; ++It)
+	{
+		Viewer = *It;
+		break;
+	}
+	if (!Viewer)
+	{
+		Viewer = World->SpawnActor<AGeom3DViewer>();
+	}
 
 	CreatePanel();
 
 	Bridge = NewObject<UGeomBridge>(this);
 	Bridge->Init(Visualizer, nullptr, Browser);
+	Bridge->SetViewer(Viewer);
 	TWeakObjectPtr<AGeomTestGameMode> WeakSelf(this);
 	Bridge->OnTogglePanel = [WeakSelf]() { if (WeakSelf.IsValid()) WeakSelf->TogglePanel(); };
 	LoadPage();
@@ -75,6 +86,7 @@ bool AGeomTestGameMode::TryWireController()
 	if (!PC) return false;
 
 	PC->SetVisualizer(Visualizer);
+	PC->SetViewer(Viewer);
 	if (Bridge) Bridge->SetController(PC);
 
 	TWeakObjectPtr<AGeomTestGameMode> WeakThis(this);
@@ -143,6 +155,7 @@ void AGeomTestGameMode::UpdatePanelScale()
 	if (ViewportScale <= 0.f || FMath::IsNearlyEqual(ViewportScale, AppliedViewportScale)) return;
 	AppliedViewportScale = ViewportScale;
 	if (Visualizer) Visualizer->DrawScale = ViewportScale; // traits et texte suivent le DPI comme le panneau
+	if (Viewer) Viewer->DrawScale = ViewportScale;
 
 	// Dans le SDPIScaler, 1 unité = 1 pixel. La taille du panneau suit l'échelle du jeu,
 	// bornée pour rester lisible dans une petite fenêtre de PIE.
@@ -178,6 +191,12 @@ void AGeomTestGameMode::Tick(float DeltaSeconds)
 	if (AGeomTestPlayerController* PC = WiredController.Get())
 	{
 		PC->PanelWidthPx = GetPanelWidthPx();
+		if (Viewer)
+		{
+			int32 SizeX = 0, SizeY = 0;
+			PC->GetViewportSize(SizeX, SizeY);
+			Viewer->SetViewport(FVector2D(SizeX, SizeY), PC->PanelWidthPx);
+		}
 		if (!bFramedOnce)
 		{
 			// Première frame avec un viewport dimensionné : cadrage initial

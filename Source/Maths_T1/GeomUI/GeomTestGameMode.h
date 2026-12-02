@@ -5,6 +5,7 @@
 #include "GeomTestGameMode.generated.h"
 
 class AGeomVisualizer;
+class AGeom3DViewer;
 class UGeomBridge;
 class SWebBrowser;
 class SBox;
@@ -15,7 +16,7 @@ class SWidget;
  * Mode de jeu de la scène de test de l'UI.
  *
  * À mettre en « GameMode Override » dans les World Settings d'un niveau vide
- * (voir README). Il crée tout seul la caméra, le visualiseur et le panneau web
+ * (voir README). Il crée tout seul la caméra, le visualiseur, la vue 3D et le panneau web
  * (Content/UI/Web/index.html) affiché à gauche de l'écran.
  */
 UCLASS()
@@ -55,6 +56,9 @@ public:
 private:
 	UPROPERTY()
 	TObjectPtr<AGeomVisualizer> Visualizer;
+
+	UPROPERTY()
+	TObjectPtr<AGeom3DViewer> Viewer;
 
 	UPROPERTY()
 	TObjectPtr<UGeomBridge> Bridge;

@@ -5,6 +5,7 @@
 #include "GeomTestPlayerController.generated.h"
 
 class AGeomVisualizer;
+class AGeom3DViewer;
 class AGeomTestPawn;
 
 UENUM()
@@ -33,9 +34,13 @@ public:
 	virtual void PlayerTick(float DeltaTime) override;
 
 	void SetVisualizer(AGeomVisualizer* InVisualizer) { Visualizer = InVisualizer; }
+	void SetViewer(AGeom3DViewer* InViewer) { Viewer = InViewer; }
+
+	/** Vue 3D : la caméra passe sur AGeom3DViewer et la souris fait tourner la vue. */
+	void SetMode3D(bool bEnabled);
 	void SetTool(EGeomTool InTool) { Tool = InTool; }
 
-	/** Cadre tous les points dans la zone libre à droite du panneau. */
+	/** Cadre tous les points dans la zone libre à droite du panneau (2D ou 3D). */
 	void FrameAll();
 
 	/** Largeur en pixels occupée par le panneau à gauche (marges comprises). */
@@ -51,6 +56,15 @@ private:
 	UPROPERTY()
 	TObjectPtr<AGeomVisualizer> Visualizer;
 
+	UPROPERTY()
+	TObjectPtr<AGeom3DViewer> Viewer;
+
+	bool b3D = false;
+	bool bOrbitPending = false;
+	bool bOrbiting = false;
+	FVector2D PressMouse = FVector2D::ZeroVector;
+	FVector2D LastMouse = FVector2D::ZeroVector;
+
 	EGeomTool Tool = EGeomTool::Add;
 	bool bPanning = false;
 	FVector2D PanStartMouse = FVector2D::ZeroVector;
@@ -62,6 +76,9 @@ private:
 	bool GetMouseOnPlane(FVector2D& Out) const;
 	double GetPixelSize() const;
 	double PickRadius() const { return 14.0 * GetPixelSize(); }
+	double PickPixels() const;
+	void Tick3D(float DeltaTime);
+	bool MouseRay(FVector& Origin, FVector& Direction) const;
 	void Zoom(float Factor);
 
 	void OnLeftPressed();
@@ -78,6 +95,7 @@ private:
 	void OnKey3() { if (OnShortcut) OnShortcut(TEXT("algo:incr")); }
 	void OnKey4() { if (OnShortcut) OnShortcut(TEXT("algo:delaunay")); }
 	void OnKey5() { if (OnShortcut) OnShortcut(TEXT("algo:voronoi")); }
+	void OnKey6() { if (OnShortcut) OnShortcut(TEXT("algo:hull3d")); }
 	void OnKeyUndo();
 	void OnKeyRedo();
 	void OnToolAdd() { Tool = EGeomTool::Add; if (OnShortcut) OnShortcut(TEXT("tool:add")); }

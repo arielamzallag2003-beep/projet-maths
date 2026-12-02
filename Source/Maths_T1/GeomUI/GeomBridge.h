@@ -5,6 +5,7 @@
 #include "GeomBridge.generated.h"
 
 class AGeomVisualizer;
+class AGeom3DViewer;
 class AGeomTestPlayerController;
 class SWebBrowser;
 
@@ -28,7 +29,11 @@ class MATHS_T1_API UGeomBridge : public UObject
 public:
 	void Init(AGeomVisualizer* InVisualizer, AGeomTestPlayerController* InController, TSharedPtr<SWebBrowser> InBrowser);
 
-	void SetController(AGeomTestPlayerController* InController) { Controller = InController; }
+	void SetController(AGeomTestPlayerController* InController);
+
+	/** Vue 3D (algorithme "hull3d") : ses points et son résultat remplacent ceux de la scène 2D. */
+	void SetViewer(AGeom3DViewer* InViewer);
+	bool Is3D() const { return b3D; }
 
 	/** À appeler à chaque tick : envoie ce qui a changé. */
 	void Flush(float DeltaSeconds);
@@ -46,7 +51,7 @@ public:
 	UFUNCTION()
 	void Ready();
 
-	/** "jarvis" | "graham" | "incr" | "delaunay" | "voronoi" */
+	/** "jarvis" | "graham" | "incr" | "delaunay" | "voronoi" | "hull3d" */
 	UFUNCTION()
 	void SetAlgorithm(const FString& Id);
 
@@ -54,7 +59,15 @@ public:
 	UFUNCTION()
 	void SetPoints(const FString& Packed);
 
-	/** Calques dessinés par le C++ : "hull", "edges", "labels", "grid". */
+	/** Points de la vue 3D, repère du cours. Format : "id,x,y,z;id,x,y,z;..." */
+	UFUNCTION()
+	void SetPoints3D(const FString& Packed);
+
+	/** Vue 3D : appeler ResolveCoplanarFaces (partie 2) après l'enveloppe. */
+	UFUNCTION()
+	void SetCoplanar(bool bEnabled);
+
+	/** Calques dessinés par le C++ : "hull", "edges", "labels", "grid" ; en 3D "faces", "wire", "normals", "ground", "texture", "spin". */
 	UFUNCTION()
 	void SetLayer(const FString& Name, bool bVisible);
 
@@ -96,6 +109,7 @@ public:
 
 private:
 	TWeakObjectPtr<AGeomVisualizer> Visualizer;
+	TWeakObjectPtr<AGeom3DViewer> Viewer;
 	TWeakObjectPtr<AGeomTestPlayerController> Controller;
 	TWeakPtr<SWebBrowser> Browser;
 
@@ -109,6 +123,8 @@ private:
 	FString Algorithm = TEXT("jarvis");
 	FString Tool = TEXT("add");
 	bool bKernel = false;
+	bool b3D = false;
+	bool bFramed3D = false;
 	float UiScale = 1.f;
 	int32 LastSentHover = INDEX_NONE;
 
@@ -117,4 +133,5 @@ private:
 	void MarkConstructionDirty_Internal() { bConstructionDirty = true; }
 	void Exec(const FString& Script) const;
 	void PushState();
+	void SetMode3D(bool bEnabled);
 };

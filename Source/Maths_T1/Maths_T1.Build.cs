@@ -28,7 +28,8 @@ public class Maths_T1 : ModuleRules
 			"Slate",
 			"SlateCore",
 			"WebBrowser", // SWebBrowser, pour le panneau de la scène de test (GeomUI)
-			"RenderCore"  // GWhiteTexture, pour le dessin sur le Canvas du HUD (GeomUI/GeomCanvas)
+			"RenderCore", // GWhiteTexture, pour le dessin sur le Canvas du HUD (GeomUI/GeomCanvas)
+			"ProceduralMeshComponent" // faces de l'enveloppe 3D (GeomUI/Geom3DViewer)
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] { });
