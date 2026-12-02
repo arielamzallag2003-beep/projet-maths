@@ -129,15 +129,4 @@ bool UGeometryMathLibrary::IsInsideCircumcircle(const FVector& A, const FVector&
 
     // Strictement à l'intérieur du cercle circonscrit si la distance à P est inférieure au rayon
     return DistSq < RadiusSq;
-
-    
-    /*FMatrix Matrix(
-        FPlane(A.X - D.X, A.Y - D.Y, FMath::Square(A.X - D.X) + FMath::Square(A.Y - D.Y), 0.0f),
-        FPlane(B.X - D.X, B.Y - D.Y, FMath::Square(B.X - D.X) + FMath::Square(B.Y - D.Y), 0.0f),
-        FPlane(C.X - D.X, C.Y - D.Y, FMath::Square(C.X - D.X) + FMath::Square(C.Y - D.Y), 0.0f),
-        FPlane(0.0f, 0.0f, 0.0f, 1.0f)
-    );
-
-    return Matrix.Determinant() > 0.0f;
-    */
 }

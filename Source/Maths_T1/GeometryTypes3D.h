@@ -20,6 +20,9 @@ struct FVertex3D
 
 	UPROPERTY()
 	TArray<int32> IncidentFaceIDs;
+	
+	UPROPERTY()
+	bool bIsDeleted = false;
 };
 
 // Arête 3D normalisée (V1_ID < V2_ID) pour éviter les doublons
@@ -40,6 +43,9 @@ struct FEdge3D
 	// IDs des facettes adjacentes à cette arête
 	UPROPERTY()
 	TArray<int32> AdjacentFaceIDs;
+	
+	UPROPERTY()
+	bool bIsDeleted = false;
 };
 
 // Facette triangulaire 3D orientée (normale pointant vers l'extérieur)

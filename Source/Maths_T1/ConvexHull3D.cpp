@@ -1,5 +1,10 @@
 ﻿#include "ConvexHull3D.h"
 
+#include "GeometryMathLibrary.h"
+#include "VectorTypes.h"
+
+// Partie 1
+
 namespace
 {
 	// Calcule un point de référence situé à l'intérieur du volume actuel
@@ -357,9 +362,9 @@ void UConvexHull3D::ComputeIncrementalConvexHull3D(
 	TSet<int32> ProcessedPoints = { idx0, idx1, idx2, idx3 };
 
 	// --- Étape 2 : Insertion incrémentale des points restants ---
-	for (int32 p = idx3 + 1; p < OutVertices.Num(); ++p)
+	for (int32 p = 0; p < OutVertices.Num(); ++p)
 	{
-		//if (ProcessedPoints.Contains(p)) continue;
+		if (ProcessedPoints.Contains(p)) continue;
 
 		const FVector P = OutVertices[p].Position;
 		//const FVector CurrentInterior = ComputeInteriorCentroid(OutVertices, OutFaces);
@@ -431,6 +436,8 @@ void UConvexHull3D::ComputeIncrementalConvexHull3D(
 }
 
 
+// Partie 2
+
 bool UConvexHull3D::IsDegenerateFace(const FVector& A, const FVector& B, const FVector& C)
 {
 	// Deux fois l'aire du triangle vaut ||(B - A) x (C - A)||
@@ -438,20 +445,328 @@ bool UConvexHull3D::IsDegenerateFace(const FVector& A, const FVector& B, const F
 	return Cross.SizeSquared() <= FMath::Square(KINDA_SMALL_NUMBER);
 }
 
-FVector2D UConvexHull3D::ProjectPointToPlane2D(
+void UConvexHull3D::ReplaceVertexReference(
+	TArray<FVertex3D>& Vertices,
+	TArray<FEdge3D>& Edges,
+	TArray<FFace3D>& Faces,
+	int32 OldVertexID,
+	int32 NewVertexID)
+{
+	if (OldVertexID == NewVertexID || !Vertices.IsValidIndex(OldVertexID) || !Vertices.IsValidIndex(NewVertexID))
+	{
+		return;
+	}
+
+	// Met à jour les arêtes qui référençaient OldVertexID
+	for (FEdge3D& Edge : Edges)
+	{
+		if (Edge.bIsDeleted)
+		{
+			continue;
+		}
+
+		if (Edge.V1_ID == OldVertexID)
+		{
+			Edge.V1_ID = NewVertexID;
+		}
+		if (Edge.V2_ID == OldVertexID)
+		{
+			Edge.V2_ID = NewVertexID;
+		}
+	}
+
+	// Met à jour les faces qui référençaient OldVertexID
+	for (FFace3D& Face : Faces)
+	{
+		if (Face.bIsDeleted)
+		{
+			continue;
+		}
+
+		for (int32& VID : Face.VertexIDs)
+		{
+			if (VID == OldVertexID)
+			{
+				VID = NewVertexID;
+			}
+		}
+	}
+
+	// Transfère les arêtes/faces incidentes vers NewVertexID et marque OldVertexID supprimé
+	FVertex3D& OldVert = Vertices[OldVertexID];
+	FVertex3D& NewVert = Vertices[NewVertexID];
+
+	for (int32 EdgeID : OldVert.IncidentEdgeIDs)
+	{
+		NewVert.IncidentEdgeIDs.AddUnique(EdgeID);
+	}
+	for (int32 FaceID : OldVert.IncidentFaceIDs)
+	{
+		NewVert.IncidentFaceIDs.AddUnique(FaceID);
+	}
+
+	OldVert.IncidentEdgeIDs.Empty();
+	OldVert.IncidentFaceIDs.Empty();
+	OldVert.bIsDeleted = true;
+}
+
+void UConvexHull3D::ReplaceEdgeReference(
+	TArray<FVertex3D>& Vertices,
+	TArray<FEdge3D>& Edges,
+	TArray<FFace3D>& Faces,
+	int32 OldEdgeID,
+	int32 NewEdgeID)
+{
+	if (OldEdgeID == NewEdgeID || !Edges.IsValidIndex(OldEdgeID) || !Edges.IsValidIndex(NewEdgeID))
+	{
+		return;
+	}
+
+	FEdge3D& OldEdge = Edges[OldEdgeID];
+	FEdge3D& NewEdge = Edges[NewEdgeID];
+	
+	// Met à jour les faces qui référençaient OldEdgeID, ajoute ces faces dans la liste de faces
+	// adjacente de la nouvelle arête et supprime la face commune au deux arêtes si elle existe
+	for (int32 FaceIdx : OldEdge.AdjacentFaceIDs)
+	{
+		FFace3D& Face = Faces[FaceIdx];
+		if (Face.bIsDeleted)
+		{
+			continue;
+		}
+
+		for (int32& EID : Face.EdgeIDs)
+		{
+			if (EID == NewEdgeID)
+			{
+				RemoveFace(Vertices, Edges, Faces, FaceIdx);
+			}
+			
+			if (EID == OldEdgeID)
+			{
+				EID = NewEdgeID;
+				NewEdge.AdjacentFaceIDs.AddUnique(FaceIdx);
+			}
+		}
+	}
+
+	// On supprime la référence de l'ancienne arête dans les deux sommets qui la composaient
+	int32 V1_ID = NewEdge.V1_ID;
+	int32 V2_ID = NewEdge.V2_ID;
+	if (Vertices.IsValidIndex(V1_ID))
+	{
+		Vertices[V1_ID].IncidentEdgeIDs.Remove(OldEdgeID);
+	}
+	if (Vertices.IsValidIndex(V2_ID))
+	{
+		Vertices[V2_ID].IncidentEdgeIDs.Remove(OldEdgeID);
+	}
+
+	// vide les références de l'ancienne arête et la marque supprimé
+	OldEdge.AdjacentFaceIDs.Empty();
+	OldEdge.V1_ID = INDEX_NONE;
+	OldEdge.V2_ID = INDEX_NONE;
+	OldEdge.bIsDeleted = true;
+}
+
+void UConvexHull3D::FindAndFuseEdges(
+	TArray<FVertex3D>& Vertices,
+	TArray<FEdge3D>& Edges,
+	TArray<FFace3D>& Faces,
+	int32 VertexID)
+{
+	for (int32& EID1 : Vertices[VertexID].IncidentEdgeIDs)
+	{
+		FEdge3D& Edge1 = Edges[EID1];
+		if (Edge1.bIsDeleted)
+		{
+			continue;
+		}
+
+		for (int32& EID2 : Vertices[VertexID].IncidentEdgeIDs)
+		{
+			FEdge3D& Edge2 = Edges[EID2];
+			if (Edge2.bIsDeleted || EID1 == EID2)
+			{
+				continue;
+			}
+
+			if ((Edge1.V1_ID == Edge2.V1_ID && Edge1.V2_ID == Edge2.V2_ID) ||
+				(Edge1.V1_ID == Edge2.V2_ID && Edge1.V2_ID == Edge2.V1_ID))
+			{
+				// Sécurité pour garder l'arête qui possède ses sommets dans le bon ordre
+				int32 MinID = FMath::Min(Edge1.V1_ID, Edge2.V1_ID);
+				if (MinID == Edge1.V1_ID)
+				{
+					ReplaceEdgeReference(Vertices, Edges, Faces, EID2, EID1);
+				}
+				else
+				{
+					ReplaceEdgeReference(Vertices, Edges, Faces, EID1, EID2);
+				}
+			}
+		}
+	}
+}
+
+void UConvexHull3D::CleanupInvalidEdges(
+	TArray<FVertex3D>& Vertices,
+	TArray<FEdge3D>& Edges,
+	TArray<FFace3D>& Faces)
+{
+	for (int32 EdgeIdx = 0; EdgeIdx < Edges.Num(); ++EdgeIdx)
+	{
+		FEdge3D& Edge = Edges[EdgeIdx];
+		if (Edge.bIsDeleted)
+		{
+			continue;
+		}
+
+		// Retire les faces supprimées de AdjacentFaceIDs
+		Edge.AdjacentFaceIDs.RemoveAll([&Faces](int32 FID)
+		{
+			return !Faces.IsValidIndex(FID) || Faces[FID].bIsDeleted;
+		});
+
+		const bool bSameVertex = (Edge.V1_ID == Edge.V2_ID);
+		const bool bInvalidVerts = !Vertices.IsValidIndex(Edge.V1_ID) || !Vertices.IsValidIndex(Edge.V2_ID)
+			|| Vertices[Edge.V1_ID].bIsDeleted || Vertices[Edge.V2_ID].bIsDeleted;
+		const bool bNoAdjacentFaces = (Edge.AdjacentFaceIDs.Num() == 0);
+
+		if (bSameVertex || bInvalidVerts || bNoAdjacentFaces)
+		{
+			Edge.bIsDeleted = true;
+			Edge.AdjacentFaceIDs.Empty();
+
+			if (Vertices.IsValidIndex(Edge.V1_ID))
+			{
+				Vertices[Edge.V1_ID].IncidentEdgeIDs.Remove(EdgeIdx);
+			}
+			if (Vertices.IsValidIndex(Edge.V2_ID))
+			{
+				Vertices[Edge.V2_ID].IncidentEdgeIDs.Remove(EdgeIdx);
+			}
+		}
+	}
+}
+
+void UConvexHull3D::RepairDegenerateTriangle(
+	TArray<FVertex3D>& Vertices,
+	TArray<FEdge3D>& Edges,
+	TArray<FFace3D>& Faces,
+	int32 FaceID,
+	float CoincidentTolerance)
+{
+	if (!Faces.IsValidIndex(FaceID) || Faces[FaceID].bIsDeleted || Faces[FaceID].VertexIDs.Num() < 3)
+	{
+		return;
+	}
+
+	const int32 V0 = Faces[FaceID].VertexIDs[0];
+	const int32 V1 = Faces[FaceID].VertexIDs[1];
+	const int32 V2 = Faces[FaceID].VertexIDs[2];
+
+	if (!Vertices.IsValidIndex(V0) || !Vertices.IsValidIndex(V1) || !Vertices.IsValidIndex(V2))
+	{
+		RemoveFace(Vertices, Edges, Faces, FaceID);
+		CleanupInvalidEdges(Vertices, Edges, Faces);
+		return;
+	}
+
+	const FVector P0 = Vertices[V0].Position;
+	const FVector P1 = Vertices[V1].Position;
+	const FVector P2 = Vertices[V2].Position;
+
+	const float TolSq = FMath::Square(CoincidentTolerance);
+
+	const float dist01 = FVector::DistSquared(P0, P1);
+	// true si V0 et V1 sont confondu
+	bool b01 = dist01 <= TolSq;
+	
+	const float dist02 = FVector::DistSquared(P0, P2);
+	// true si V0 et V2 sont confondu
+	bool b02 = dist02 <= TolSq;
+	
+	const float dist12 = FVector::DistSquared(P1, P2);
+	// true si V1 et V2 sont confondu
+	bool b12 = dist12 <= TolSq;
+
+	
+	// Cas 1 : aucun sommets n'est confondus -> on cherche les deux sommets les plus proche et on les traitera
+	//		   comme s'ils étaient confondus
+	if (!b01 && !b02 && !b12)
+	{
+		if (dist01 <= dist02 && dist01 <= dist12)
+		{
+			b01 = true;
+		}
+		else if (dist02 <= dist01 && dist02 <= dist12)
+		{
+			b02 = true;
+		}
+		else if (dist12 <= dist01 && dist12 <= dist02)
+		{
+			b12 = true;
+		}
+	}
+	
+	// Cas 2 : Deux sommets sont confondus -> on supprime le doublon et on fusionne sur l'autre
+	if (b01)
+	{
+		ReplaceVertexReference(Vertices, Edges, Faces, V1, V0);
+
+		FindAndFuseEdges(Vertices, Edges, Faces, V0);
+		
+		CleanupInvalidEdges(Vertices, Edges, Faces);
+		return;
+	}
+	if (b02)
+	{
+		ReplaceVertexReference(Vertices, Edges, Faces, V2, V0);
+
+		FindAndFuseEdges(Vertices, Edges, Faces, V0);
+		
+		CleanupInvalidEdges(Vertices, Edges, Faces);
+		return;
+	}
+	if (b12)
+	{
+		ReplaceVertexReference(Vertices, Edges, Faces, V2, V1);
+
+		FindAndFuseEdges(Vertices, Edges, Faces, V1);
+		
+		CleanupInvalidEdges(Vertices, Edges, Faces);
+		return;
+	}
+	
+	// Cas 3 : Les 3 sommets sont confondus -> on garde V0 et on supprime V1 et V2
+	if (b01 && b02 && b12)
+	{
+		RemoveFace(Vertices, Edges, Faces, FaceID);
+		ReplaceVertexReference(Vertices, Edges, Faces, V1, V0);
+		ReplaceVertexReference(Vertices, Edges, Faces, V2, V0);
+
+		FindAndFuseEdges(Vertices, Edges, Faces, V0);
+		
+		CleanupInvalidEdges(Vertices, Edges, Faces);
+		return;
+	}
+}
+
+FVector UConvexHull3D::ProjectPointToPlane2D(
 	const FVector& Point,
 	const FVector& Origin,
 	const FVector& AxisU,
 	const FVector& AxisV)
 {
 	const FVector Delta = Point - Origin;
-	return FVector2D(FVector::DotProduct(Delta, AxisU), FVector::DotProduct(Delta, AxisV));
+	return FVector(FVector::DotProduct(Delta, AxisU), FVector::DotProduct(Delta, AxisV), 0);
 }
 
 void UConvexHull3D::ResolveCoplanarFaces(
-	TArray<FHullVertex3D>& Vertices,
-	TArray<FHullEdge3D>& Edges,
-	TArray<FHullFace3D>& Faces,
+	TArray<FVertex3D>& Vertices,
+	TArray<FEdge3D>& Edges,
+	TArray<FFace3D>& Faces,
 	const FVector& InteriorPoint)
 {
 	// --- 1. Détection et suppression des triangles dégénérés ---
@@ -468,7 +783,7 @@ void UConvexHull3D::ResolveCoplanarFaces(
 
 		if (IsDegenerateFace(A, B, C))
 		{
-			RemoveFace(Vertices, Edges, Faces, f);
+			RepairDegenerateTriangle(Vertices, Edges, Faces, f);
 		}
 	}
 
@@ -484,7 +799,7 @@ void UConvexHull3D::ResolveCoplanarFaces(
 
 		for (int32 e = 0; e < Edges.Num(); ++e)
 		{
-			const FHullEdge3D& Edge = Edges[e];
+			const FEdge3D& Edge = Edges[e];
 
 			// Sur une enveloppe convexe fermée, une arête valide a exactement 2 faces adjacentes
 			if (Edge.AdjacentFaceIDs.Num() != 2)
@@ -500,8 +815,8 @@ void UConvexHull3D::ResolveCoplanarFaces(
 				continue;
 			}
 
-			const FHullFace3D& Face1 = Faces[Face1ID];
-			const FHullFace3D& Face2 = Faces[Face2ID];
+			const FFace3D& Face1 = Faces[Face1ID];
+			const FFace3D& Face2 = Faces[Face2ID];
 
 			if (Face1.bIsDeleted || Face2.bIsDeleted || Face1.VertexIDs.Num() < 3 || Face2.VertexIDs.Num() < 3)
 			{
@@ -516,12 +831,7 @@ void UConvexHull3D::ResolveCoplanarFaces(
 			const FVector B2 = Vertices[Face2.VertexIDs[1]].Position;
 			const FVector C2 = Vertices[Face2.VertexIDs[2]].Position;
 
-			// Vérifie si les deux faces adjacentes sont coplanaires
-			if (!AreFacesCoplanar(A1, B1, C1, A2, B2, C2))
-			{
-				continue;
-			}
-
+			
 			// Trouve les sommets opposés à l'arête partagée (V1_ID, V2_ID) dans chaque triangle
 			int32 Opp1 = INDEX_NONE;
 			for (int32 VID : Face1.VertexIDs)
@@ -548,6 +858,14 @@ void UConvexHull3D::ResolveCoplanarFaces(
 				continue;
 			}
 
+			// Vérifie si les deux faces adjacentes sont coplanaires
+			float resultOrient = Orient3D(Vertices[Edge.V1_ID].Position, Vertices[Edge.V2_ID].Position,
+				Vertices[Opp1].Position,Vertices[Opp2].Position);
+			if (resultOrient > KINDA_SMALL_NUMBER || resultOrient < -1*KINDA_SMALL_NUMBER)
+			{
+				continue;
+			}
+			
 			// Construit une base orthonormée 2D (AxisU, AxisV) dans le plan commun
 			const FVector Origin = Vertices[Edge.V1_ID].Position;
 			const FVector AxisU = (Vertices[Edge.V2_ID].Position - Origin).GetSafeNormal();
@@ -559,14 +877,14 @@ void UConvexHull3D::ResolveCoplanarFaces(
 				continue;
 			}
 
-			const FVector2D P_V1   = ProjectPointToPlane2D(Vertices[Edge.V1_ID].Position, Origin, AxisU, AxisV);
-			const FVector2D P_V2   = ProjectPointToPlane2D(Vertices[Edge.V2_ID].Position, Origin, AxisU, AxisV);
-			const FVector2D P_Opp1 = ProjectPointToPlane2D(Vertices[Opp1].Position, Origin, AxisU, AxisV);
-			const FVector2D P_Opp2 = ProjectPointToPlane2D(Vertices[Opp2].Position, Origin, AxisU, AxisV);
+			const FVector P_V1   = ProjectPointToPlane2D(Vertices[Edge.V1_ID].Position, Origin, AxisU, AxisV);
+			const FVector P_V2   = ProjectPointToPlane2D(Vertices[Edge.V2_ID].Position, Origin, AxisU, AxisV);
+			const FVector P_Opp1 = ProjectPointToPlane2D(Vertices[Opp1].Position, Origin, AxisU, AxisV);
+			const FVector P_Opp2 = ProjectPointToPlane2D(Vertices[Opp2].Position, Origin, AxisU, AxisV);
 
 			// Critère de Delaunay 2D : si Opp2 est dans le cercle circonscrit de (V1, V2, Opp1),
 			// la diagonale (Opp1, Opp2) est préférable à (V1, V2)
-			if (IsPointInsideCircumcircle2D(P_V1, P_V2, P_Opp1, P_Opp2))
+			if (UGeometryMathLibrary::IsInsideCircumcircle(P_V1, P_V2, P_Opp1, P_Opp2))
 			{
 				// Vérifie que le quadrilatère (V1, Opp1, V2, Opp2) est convexe pour que le flip soit valide
 				const double Cross1 =
@@ -594,4 +912,5 @@ void UConvexHull3D::ResolveCoplanarFaces(
 			}
 		}
 	} while (bFlipped && IterationCount < MaxIterations);
+	CompactGraph(Vertices, Edges, Faces);
 }
