@@ -87,14 +87,46 @@ FVector UGeometryMathLibrary::GetCircumcenter2D(const FVector& A, const FVector&
 }
 
 
-bool UGeometryMathLibrary::IsInsideCircumcircle(const FVector& A, const FVector& B, const FVector& C, const FVector& D)
+bool UGeometryMathLibrary::IsInsideCircumcircle(const FVector& A, const FVector& B, const FVector& C, const FVector& P)
 {
-    FMatrix Matrix(
-        FPlane(A.X - D.X, A.Y - D.Y, FMath::Square(A.X - D.X) + FMath::Square(A.Y - D.Y), 0.0f),
-        FPlane(B.X - D.X, B.Y - D.Y, FMath::Square(B.X - D.X) + FMath::Square(B.Y - D.Y), 0.0f),
-        FPlane(C.X - D.X, C.Y - D.Y, FMath::Square(C.X - D.X) + FMath::Square(C.Y - D.Y), 0.0f),
-        FPlane(0.0f, 0.0f, 0.0f, 1.0f)
+    // On travaille en double (à partir de .X et .Y) pour garder une bonne précision numérique
+    const double AX = static_cast<double>(A.X);
+    const double AY = static_cast<double>(A.Y);
+    const double BX = static_cast<double>(B.X);
+    const double BY = static_cast<double>(B.Y);
+    const double CX = static_cast<double>(C.X);
+    const double CY = static_cast<double>(C.Y);
+    const double PX = static_cast<double>(P.X);
+    const double PY = static_cast<double>(P.Y);
+
+    // Dénominateur proportionnel à l'aire signée du triangle (A, B, C).
+    // S'il est proche de 0, les points sont colinéaires : pas de cercle circonscrit unique.
+    const double D = 2.0 * (
+        AX * (BY - CY) +
+        BX * (CY - AY) +
+        CX * (AY - BY)
     );
 
-    return Matrix.Determinant() > 0.0f;
+    if (FMath::Abs(D) <= KINDA_SMALL_NUMBER)
+    {
+        return false;
+    }
+
+    // Normes au carré des vecteurs position (x^2 + y^2) pour calculer le centre du cercle circonscrit
+    const double A2 = AX * AX + AY * AY;
+    const double B2 = BX * BX + BY * BY;
+    const double C2 = CX * CX + CY * CY;
+
+    // Coordonnées (Ux, Uy) du centre du cercle circonscrit au triangle (A, B, C)
+    const double Ux = (A2 * (BY - CY) + B2 * (CY - AY) + C2 * (AY - BY)) / D;
+    const double Uy = (A2 * (CX - BX) + B2 * (AX - CX) + C2 * (BX - AX)) / D;
+
+    // Rayon au carré du cercle circonscrit (distance au carré entre le centre et le sommet A)
+    const double RadiusSq = FMath::Square(AX - Ux) + FMath::Square(AY - Uy);
+
+    // Distance au carré entre le point testé P et le centre du cercle circonscrit
+    const double DistSq = FMath::Square(PX - Ux) + FMath::Square(PY - Uy);
+
+    // Strictement à l'intérieur du cercle circonscrit si la distance à P est inférieure au rayon
+    return DistSq < RadiusSq;
 }
