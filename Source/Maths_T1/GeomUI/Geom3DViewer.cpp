@@ -73,6 +73,13 @@ AGeom3DViewer::AGeom3DViewer()
 	PP.AutoExposureMaxBrightness = 1.f;
 	PP.bOverride_BloomIntensity = true;
 	PP.BloomIntensity = 0.2f;
+	// Pas d'effets temporels pendant l'orbite : flou de mouvement, éclairage global et reflets de Lumen
+	PP.bOverride_MotionBlurAmount = true;
+	PP.MotionBlurAmount = 0.f;
+	PP.bOverride_DynamicGlobalIlluminationMethod = true;
+	PP.DynamicGlobalIlluminationMethod = EDynamicGlobalIlluminationMethod::None;
+	PP.bOverride_ReflectionMethod = true;
+	PP.ReflectionMethod = EReflectionMethod::None;
 	Camera->PostProcessBlendWeight = 1.f;
 
 	HullMesh = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("HullMesh"));
