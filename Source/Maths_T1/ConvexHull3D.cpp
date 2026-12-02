@@ -386,6 +386,8 @@ void UConvexHull3D::ComputeIncrementalConvexHull3D(
 	TSet<int32> ProcessedPoints = { idx0, idx1, idx2, idx3 };
 
 	// --- Étape 2 : Insertion incrémentale des points restants ---
+	// Tous les points sauf ceux du tétraèdre : un point placé avant idx3 est dans le plan du triangle
+	// de départ, mais peut être en dehors du triangle, donc un sommet de l'enveloppe
 	for (int32 p = 0; p < OutVertices.Num(); ++p)
 	{
 		if (ProcessedPoints.Contains(p)) continue;
