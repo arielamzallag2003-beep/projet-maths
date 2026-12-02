@@ -517,9 +517,10 @@ const Geo3 = (() => {
       const [f, g] = [faces[list[0].fi], faces[list[1].fi]];
       const nf = normal(V[f[0]], V[f[1]], V[f[2]]), ng = normal(V[g[0]], V[g[1]], V[g[2]]);
       const lf = len(nf), lg = len(ng);
-      if (!lf || !lg || dot(nf, ng) / (lf * lg) < 1 - 1e-9) continue;
       const opposite = g.find((i) => !f.includes(i));
-      if (opposite === undefined) continue;
+      if (opposite === undefined || !lf || !lg || dot(nf, ng) <= 0) continue;
+      // Même plan : le sommet opposé est sur le plan de f (distance, pas angle entre normales)
+      if (Math.abs(dot(nf, sub(V[opposite], V[f[0]]))) / lf > 1e-9 * L) continue;
       out.push({ f, opposite, empty: !inCircumsphere2D(V[f[0]], V[f[1]], V[f[2]], V[opposite], nf, L) });
     }
     return out;
