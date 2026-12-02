@@ -8,6 +8,7 @@
 #include "Engine/Canvas.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ProceduralMeshComponent.h"
 #include "UObject/ConstructorHelpers.h"
@@ -159,6 +160,15 @@ void AGeom3DViewer::BeginPlay()
 	UpdateCamera();
 }
 
+void AGeom3DViewer::EndPlay(const EEndPlayReason::Type Reason)
+{
+	if (bShown)
+	{
+		SetShown(false);
+	}
+	Super::EndPlay(Reason);
+}
+
 UMaterialInstanceDynamic* AGeom3DViewer::MakeColor(const TCHAR* Hex)
 {
 	if (!ShapeMaterial)
@@ -182,6 +192,20 @@ void AGeom3DViewer::Tick(float DeltaSeconds)
 
 void AGeom3DViewer::SetShown(bool bShow)
 {
+	// TSR laisse des traînées derrière les arêtes claires quand la caméra tourne : FXAA le temps de la vue 3D
+	if (IConsoleVariable* AntiAliasing = IConsoleManager::Get().FindConsoleVariable(TEXT("r.AntiAliasingMethod")))
+	{
+		if (bShow && SavedAntiAliasing == INDEX_NONE)
+		{
+			SavedAntiAliasing = AntiAliasing->GetInt();
+			AntiAliasing->Set(1, ECVF_SetByCode);
+		}
+		else if (!bShow && SavedAntiAliasing != INDEX_NONE)
+		{
+			AntiAliasing->Set(SavedAntiAliasing, ECVF_SetByCode);
+			SavedAntiAliasing = INDEX_NONE;
+		}
+	}
 	bShown = bShow;
 	SetActorHiddenInGame(!bShow);
 	SetActorTickEnabled(bShow);

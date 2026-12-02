@@ -35,6 +35,7 @@ public:
 	AGeom3DViewer();
 
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual void Tick(float DeltaSeconds) override;
 
 	/** Affiche la vue 3D (et ses lumières) ou la cache pour revenir à la scène 2D. */
@@ -132,6 +133,7 @@ private:
 	int32 NextId = 1;
 
 	bool bShown = false;
+	int32 SavedAntiAliasing = INDEX_NONE;
 	bool bResolveCoplanar = false;
 	TMap<FString, bool> Layers;
 
