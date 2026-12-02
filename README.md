@@ -1,6 +1,6 @@
 # projet-maths
 
-Projet de géométrie algorithmique sous Unreal Engine 5.7 : enveloppes convexes (marche de Jarvis, Graham scan), triangulation incrémentale 2D, triangulation de Delaunay (flips d'arêtes, ajout et suppression de points) et diagramme de Voronoï.
+Projet de géométrie algorithmique sous Unreal Engine 5.7 : enveloppes convexes (marche de Jarvis, Graham scan), triangulation incrémentale 2D, triangulation de Delaunay (flips d'arêtes, ajout et suppression de points), diagramme de Voronoï et enveloppe convexe incrémentale 3D.
 
 ## Prérequis
 
@@ -36,6 +36,7 @@ Tout le code des algorithmes est dans `Source/Maths_T1/` :
 | `ConvexHullAlgorithms.*` | Marche de Jarvis, Graham scan |
 | `DelaunayTriangulation.*` | Triangulation incrémentale, flips, noyau de Delaunay (ajout / suppression) |
 | `Voronoi/` | Diagramme de Voronoï par intersection de demi-plans, indépendant des autres fichiers ([détails](Source/Maths_T1/Voronoi/README.md)) |
+| `ConvexHull3D.*`, `GeometryTypes3D.h` | Enveloppe convexe incrémentale 3D (branche `Enzo/Algos3D`) |
 | `GeomUI/` | Scène de test de l'UI (voir plus bas), sans lien avec les algorithmes |
 
 Toutes les fonctions sont exposées en Blueprint (`UBlueprintFunctionLibrary`), catégorie *Geometry*.
@@ -66,6 +67,18 @@ Le niveau ne contient rien : `AGeomTestGameMode` crée la caméra, le visualiseu
 - **Voronoï** : survoler un point met sa région en valeur et relie ses voisins (les arêtes de Delaunay) ; survoler un sommet montre son cercle vide. La **construction pas à pas** (onglet *Scène*) découpe la région d'un point médiatrice par médiatrice, avec lecture automatique.
 - Survoler un point affiche ses informations en bas du panneau. Les réglages du panneau sont mémorisés.
 
+### Vue 3D (touche `6`)
+
+*Enveloppe 3D* dans le panneau bascule le niveau en vue 3D : la caméra passe en perspective, en orbite autour du nuage.
+
+- **Nuages 3D** : boule, sphère (tous les points sur l'enveloppe), cube, gaussien ; cas limites : 4 points, tétraèdre + intérieur, grille sur un cube (faces coplanaires), points tous coplanaires, doublons.
+- **Souris** : glisser dans le vide fait tourner la vue, clic molette la déplace, molette pour rapprocher. Un clic ajoute un point dans le plan de l'écran qui passe par le centre de la vue ; glisser un point le déplace dans ce plan ; clic droit le supprime.
+- **Rendu** : faces éclairées (trois lumières directionnelles), texture en option, arêtes en tubes, sommets de l'enveloppe en orange, points intérieurs en blanc, normales extérieures, sol qui reçoit l'ombre, rotation automatique.
+- **Faces coplanaires (partie 2)** : appelle `ResolveCoplanarFaces` après l'enveloppe.
+- **Vérifications** : surface fermée, orientation cohérente, normales vers l'extérieur, convexe et contient tous les points, Euler (S − A + F = 2), F = 2S − 4, sommets extrêmes comparés à une enveloppe 3D de référence en JS, critère de Delaunay 2D entre faces coplanaires voisines. La batterie et la courbe du banc d'essai marchent aussi en 3D.
+
+L'enveloppe est appelée par réflexion (`GeomHull3DCall`) : la scène n'inclut aucun en-tête de `ConvexHull3D` et compile avec ou sans lui. Tant que la fonction n'est pas dans le module, le panneau l'indique et n'affiche que les points.
+
 ### Rendu
 
 La scène est dessinée en 2D sur le Canvas du HUD (`AGeomHUD`, `FGeomCanvas`) : traits d'épaisseur constante à l'écran avec bords adoucis, régions remplies en dégradé, points en disques, étiquettes qui ne se chevauchent pas. Les tailles suivent l'échelle DPI, comme le panneau. La simulation navigateur (`sim.js`) dessine la même chose avec les mêmes couleurs : on règle l'apparence dans Chrome, puis on la reporte dans `AGeomVisualizer::Paint`.
@@ -78,6 +91,8 @@ La scène est dessinée en 2D sur le Canvas du HUD (`AGeomHUD`, `FGeomCanvas`) :
 | `Source/Maths_T1/GeomUI/GeomVisualizer.*` | Garde les points, appelle les algorithmes, dessine les résultats (`Paint`) |
 | `Source/Maths_T1/GeomUI/GeomHUD.*` | HUD qui appelle `Paint` à chaque frame |
 | `Source/Maths_T1/GeomUI/GeomCanvas.*` | Dessin 2D antialiasé sur le Canvas : traits, pointillés, disques, polygones, texte |
+| `Source/Maths_T1/GeomUI/Geom3DViewer.*` | Vue 3D : caméra en orbite, faces (`ProceduralMeshComponent`), arêtes, points, normales, sol, lumières |
+| `Source/Maths_T1/GeomUI/GeomHull3DCall.*` | Appel de `UConvexHull3D` par réflexion, lecture de ses sommets et faces |
 | `Source/Maths_T1/GeomUI/GeomTestPawn.*` | Caméra orthographique, X à droite et Y en haut |
 | `Source/Maths_T1/GeomUI/GeomTestPlayerController.*` | Souris et clavier dans le niveau |
 | `Source/Maths_T1/GeomUI/GeomBridge.*` | Pont JS ↔ C++ (`window.ue.geom`) |
