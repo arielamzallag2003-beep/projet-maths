@@ -52,5 +52,5 @@ public:
     
     // Critère de Delaunay
     UFUNCTION(BlueprintCallable, Category = "Geometry Math")
-    static bool IsInsideCircumcircle(const FVector& A, const FVector& B, const FVector& C, const FVector& D);
+    static bool IsInsideCircumcircle(const FVector& A, const FVector& B, const FVector& C, const FVector& P);
 };

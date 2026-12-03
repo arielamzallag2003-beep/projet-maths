@@ -1,4 +1,5 @@
 #include "GeomTestPlayerController.h"
+#include "Geom3DViewer.h"
 #include "GeomTestPawn.h"
 #include "GeomVisualizer.h"
 #include "Components/InputComponent.h"
@@ -41,6 +42,8 @@ void AGeomTestPlayerController::SetupInputComponent()
 	InputComponent->BindKey(EKeys::Three, IE_Pressed, this, &AGeomTestPlayerController::OnKey3);
 	InputComponent->BindKey(EKeys::Four, IE_Pressed, this, &AGeomTestPlayerController::OnKey4);
 	InputComponent->BindKey(EKeys::Five, IE_Pressed, this, &AGeomTestPlayerController::OnKey5);
+	InputComponent->BindKey(EKeys::Six, IE_Pressed, this, &AGeomTestPlayerController::OnKey6);
+	InputComponent->BindKey(EKeys::Seven, IE_Pressed, this, &AGeomTestPlayerController::OnKey7);
 	InputComponent->BindKey(EKeys::A, IE_Pressed, this, &AGeomTestPlayerController::OnToolAdd);
 	InputComponent->BindKey(EKeys::M, IE_Pressed, this, &AGeomTestPlayerController::OnToolMove);
 	InputComponent->BindKey(EKeys::X, IE_Pressed, this, &AGeomTestPlayerController::OnToolDelete);
@@ -74,9 +77,73 @@ bool AGeomTestPlayerController::GetMouseOnPlane(FVector2D& Out) const
 	return true;
 }
 
+void AGeomTestPlayerController::SetMode3D(bool bEnabled)
+{
+	b3D = bEnabled && Viewer != nullptr;
+	bOrbitPending = bOrbiting = bPanning = false;
+	if (Viewer) Viewer->DragId = INDEX_NONE;
+	if (Visualizer) Visualizer->DragId = INDEX_NONE;
+	AActor* ViewTarget = b3D ? static_cast<AActor*>(Viewer.Get()) : static_cast<AActor*>(GetPawn());
+	if (ViewTarget) SetViewTarget(ViewTarget);
+}
+
+double AGeomTestPlayerController::PickPixels() const
+{
+	return 14.0 * (Visualizer ? FMath::Clamp(Visualizer->DrawScale, 0.75f, 2.f) : 1.f);
+}
+
+bool AGeomTestPlayerController::MouseRay(FVector& Origin, FVector& Direction) const
+{
+	return DeprojectMousePositionToWorld(Origin, Direction);
+}
+
+void AGeomTestPlayerController::Tick3D(float DeltaTime)
+{
+	float MX = 0.f, MY = 0.f;
+	if (!GetMousePosition(MX, MY)) return;
+	const FVector2D Mouse(MX, MY);
+	const FVector2D Delta = Mouse - LastMouse;
+	LastMouse = Mouse;
+
+	if (bPanning)
+	{
+		Viewer->Pan(Delta);
+		return;
+	}
+	if (bOrbitPending && FVector2D::Distance(Mouse, PressMouse) > 4.0)
+	{
+		bOrbitPending = false;
+		bOrbiting = true;
+	}
+	if (bOrbiting)
+	{
+		Viewer->Orbit(Delta);
+		return;
+	}
+	if (Viewer->DragId != INDEX_NONE)
+	{
+		FVector Anchor, Origin, Direction;
+		if (Viewer->GetPoint(Viewer->DragId, Anchor) && MouseRay(Origin, Direction))
+		{
+			SinceDragRecompute += DeltaTime;
+			const float Interval = Viewer->GetLastMs() > 4.0 ? 0.1f : 0.f;
+			const bool bNow = SinceDragRecompute >= Interval;
+			Viewer->MovePoint(Viewer->DragId, Viewer->RayToPlane(Origin, Direction, Anchor), bNow);
+			if (bNow) SinceDragRecompute = 0.f;
+		}
+		return;
+	}
+	Viewer->HoverId = MX > PanelWidthPx ? Viewer->FindNearest(Mouse, PickPixels(), this) : INDEX_NONE;
+}
+
 void AGeomTestPlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
+	if (b3D)
+	{
+		Tick3D(DeltaTime);
+		return;
+	}
 	AGeomTestPawn* P = GetGeomPawn();
 	if (!P || !Visualizer) return;
 
@@ -125,6 +192,25 @@ void AGeomTestPlayerController::PlayerTick(float DeltaTime)
 
 void AGeomTestPlayerController::OnLeftPressed()
 {
+	if (b3D)
+	{
+		float MX = 0.f, MY = 0.f;
+		if (!GetMousePosition(MX, MY)) return;
+		const int32 Hit = Viewer->FindNearest(FVector2D(MX, MY), PickPixels(), this);
+		if (Tool == EGeomTool::Delete)
+		{
+			if (Hit != INDEX_NONE) Viewer->RemovePoint(Hit);
+			return;
+		}
+		if (Hit != INDEX_NONE)
+		{
+			Viewer->DragId = Hit;
+			return;
+		}
+		bOrbitPending = true;
+		PressMouse = LastMouse = FVector2D(MX, MY);
+		return;
+	}
 	FVector2D W;
 	if (!Visualizer || !GetMouseOnPlane(W)) return;
 	const int32 Hit = Visualizer->FindNearest(W, PickRadius());
@@ -146,6 +232,28 @@ void AGeomTestPlayerController::OnLeftPressed()
 
 void AGeomTestPlayerController::OnLeftReleased()
 {
+	if (b3D)
+	{
+		if (Viewer->DragId != INDEX_NONE)
+		{
+			FVector Anchor, Origin, Direction;
+			if (Viewer->GetPoint(Viewer->DragId, Anchor) && MouseRay(Origin, Direction))
+			{
+				Viewer->MovePoint(Viewer->DragId, Viewer->RayToPlane(Origin, Direction, Anchor), true);
+			}
+			Viewer->DragId = INDEX_NONE;
+		}
+		else if (bOrbitPending && Tool == EGeomTool::Add)
+		{
+			FVector Origin, Direction;
+			if (MouseRay(Origin, Direction))
+			{
+				Viewer->AddPoint(Viewer->RayToPlane(Origin, Direction, Viewer->GetOrbitTarget()));
+			}
+		}
+		bOrbitPending = bOrbiting = false;
+		return;
+	}
 	if (Visualizer && Visualizer->DragId != INDEX_NONE)
 	{
 		FVector2D W;
@@ -156,6 +264,14 @@ void AGeomTestPlayerController::OnLeftReleased()
 
 void AGeomTestPlayerController::OnRightPressed()
 {
+	if (b3D)
+	{
+		float MX = 0.f, MY = 0.f;
+		if (!GetMousePosition(MX, MY)) return;
+		const int32 Hit = Viewer->FindNearest(FVector2D(MX, MY), PickPixels(), this);
+		if (Hit != INDEX_NONE) Viewer->RemovePoint(Hit);
+		return;
+	}
 	FVector2D W;
 	if (!Visualizer || !GetMouseOnPlane(W)) return;
 	const int32 Hit = Visualizer->FindNearest(W, PickRadius());
@@ -164,6 +280,13 @@ void AGeomTestPlayerController::OnRightPressed()
 
 void AGeomTestPlayerController::OnMiddlePressed()
 {
+	if (b3D)
+	{
+		float MX = 0.f, MY = 0.f;
+		if (GetMousePosition(MX, MY)) LastMouse = FVector2D(MX, MY);
+		bPanning = true;
+		return;
+	}
 	AGeomTestPawn* P = GetGeomPawn();
 	float MX, MY;
 	if (!P || !GetMousePosition(MX, MY)) return;
@@ -179,6 +302,11 @@ void AGeomTestPlayerController::OnMiddleReleased()
 
 void AGeomTestPlayerController::Zoom(float Factor)
 {
+	if (b3D)
+	{
+		Viewer->Zoom(Factor);
+		return;
+	}
 	AGeomTestPawn* P = GetGeomPawn();
 	if (!P) return;
 
@@ -198,6 +326,11 @@ void AGeomTestPlayerController::Zoom(float Factor)
 
 void AGeomTestPlayerController::FrameAll()
 {
+	if (b3D)
+	{
+		Viewer->FrameAll();
+		return;
+	}
 	AGeomTestPawn* P = GetGeomPawn();
 	if (!P || !Visualizer) return;
 

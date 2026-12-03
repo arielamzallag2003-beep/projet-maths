@@ -19,7 +19,8 @@ class UFont;
 class FGeomCanvas
 {
 public:
-	explicit FGeomCanvas(UCanvas* InCanvas);
+	/** bScreenOnly : dessin en pixels seulement, sans passage monde -> écran (vue en perspective). */
+	explicit FGeomCanvas(UCanvas* InCanvas, bool bScreenOnly = false);
 	~FGeomCanvas();
 
 	FGeomCanvas(const FGeomCanvas&) = delete;

@@ -11,7 +11,7 @@ namespace
 	constexpr double Fringe = 1.0; // largeur du bord adouci, en pixels
 }
 
-FGeomCanvas::FGeomCanvas(UCanvas* InCanvas)
+FGeomCanvas::FGeomCanvas(UCanvas* InCanvas, bool bScreenOnly)
 	: Canvas(InCanvas)
 {
 	if (!Canvas)
@@ -20,6 +20,11 @@ FGeomCanvas::FGeomCanvas(UCanvas* InCanvas)
 	}
 	Size = FVector2D(Canvas->ClipX, Canvas->ClipY);
 	Font = GEngine ? GEngine->GetSmallFont() : nullptr;
+	if (bScreenOnly)
+	{
+		if (Size.X <= 0.0 || Size.Y <= 0.0) Canvas = nullptr;
+		return;
+	}
 
 	// Projection orthographique : l'image de (0,0), (1000,0) et (0,1000) suffit à tout décrire
 	const FVector O = Canvas->Project(FVector(0.0, 0.0, 0.0), false);
