@@ -219,7 +219,10 @@
         <h3>Vue 3D</h3>
         <div class="list">
           <label class="toggle" style="--sw: var(--space)"><i></i><span>Faces éclairées</span><input type="checkbox" data-layer="faces" checked></label>
-          <label class="toggle" style="--sw: var(--space)"><i></i><span>Texture des faces<small>Grille du monde, pour lire l'orientation et la taille des faces.</small></span><input type="checkbox" data-layer="texture"></label>
+          <label class="toggle" style="--sw: var(--space)"><i></i><span>Texture des faces<small>Grille du monde pour lire l'orientation et la taille des faces, ou une matière.</small></span><input type="checkbox" data-layer="texture"></label>
+          <div class="texpick" role="group" aria-label="Texture des faces">
+            <button data-tex="grille" aria-pressed="true">Grille</button><button data-tex="T_Bois" aria-pressed="false">Bois</button><button data-tex="T_Marbre" aria-pressed="false">Marbre</button><button data-tex="T_MetalBrosse" aria-pressed="false">Métal</button><button data-tex="T_Beton" aria-pressed="false">Béton</button><button data-tex="T_Briques" aria-pressed="false">Briques</button>
+          </div>
           <label class="toggle" style="--sw: #d6e0ff"><i></i><span>Arêtes</span><input type="checkbox" data-layer="wire" checked></label>
           <label class="toggle" style="--sw: #7fe0b0"><i></i><span>Tétraèdres séparés<small>Mode Tétraèdres : chaque tétraèdre rétréci vers son centre, pour voir l'intérieur.</small></span><input type="checkbox" data-layer="cells" checked></label>
           <label class="toggle" style="--sw: var(--voronoi)"><i></i><span>Normales extérieures<small>Une flèche par face, depuis son centre.</small></span><input type="checkbox" data-layer="normals"></label>

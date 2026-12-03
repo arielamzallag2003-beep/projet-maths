@@ -3,7 +3,7 @@
    Parle à « geom » : window.ue.geom dans Unreal (UGeomBridge), ou la
    simulation de sim.js dans un navigateur. Interface commune :
      ready() setalgorithm(id) setpoints(packed) setpoints3d(packed) setlayer(name, on)
-     settool(t) setkernelmode(on) setcoplanar(on) setoverlay(name, packed, color)
+     settool(t) setkernelmode(on) setcoplanar(on) settexture(name) setoverlay(name, packed, color)
      frameall() recompute() togglepanel() log(msg)
    Rappels : window.onGeomState / onGeomPoints / onGeomResult / onGeomCursor /
    onGeomHover / onGeomShortcut.
@@ -44,7 +44,7 @@ const state = {
   overlays: { diff: false, reference: false, circles: false, voronoi: false, dual: false },
   layers: { hull: true, edges: true, labels: true, grid: true, faces: true, wire: true, normals: false, ground: true, texture: false, spin: false },
   seeded: false, bench: null,
-  dim: 2, stash: { 2: null, 3: null }, coplanar: false,
+  dim: 2, stash: { 2: null, 3: null }, coplanar: false, texture: 'grille',
   build: { on: false, info: null, timer: 0 },
   presentation: false,
 };
@@ -71,7 +71,7 @@ function loadPrefs() { try { return JSON.parse(localStorage.getItem(STORE_KEY)) 
 function savePrefs() {
   try {
     localStorage.setItem(STORE_KEY, JSON.stringify({
-      algo: state.algo, layers: state.layers, overlays: state.overlays, coplanar: state.coplanar,
+      algo: state.algo, layers: state.layers, overlays: state.overlays, coplanar: state.coplanar, texture: state.texture,
       tab: document.querySelector('[role=tab][aria-selected=true]')?.id, seed: +$('seed').value, count: +$('count').value,
       presentation: state.presentation,
     }));
@@ -622,6 +622,14 @@ $('coplanar').onchange = (e) => {
   note(state.coplanar ? 'Faces coplanaires : ResolveCoplanarFaces est appelée après l\'enveloppe' : 'Faces coplanaires : non traitées');
 };
 document.querySelectorAll('[data-layer]').forEach((c) => (c.onchange = () => { state.layers[c.dataset.layer] = c.checked; G('setlayer', c.dataset.layer, c.checked); savePrefs(); }));
+// Choisir une matière active aussi le calque Texture
+function showTexture() { document.querySelectorAll('[data-tex]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tex === state.texture))); }
+document.querySelectorAll('[data-tex]').forEach((b) => (b.onclick = () => {
+  state.texture = b.dataset.tex; showTexture(); G('settexture', state.texture);
+  const layer = document.querySelector('[data-layer="texture"]');
+  if (!layer.checked) { layer.checked = true; layer.onchange(); }
+  savePrefs();
+}));
 document.querySelectorAll('[data-overlay]').forEach((c) => (c.onchange = () => { state.overlays[c.dataset.overlay] = c.checked; pushOverlays(); savePrefs(); }));
 function openTab(id) {
   if (!$(id)) id = 't-scene';
@@ -709,6 +717,8 @@ function boot(geom, isUE) {
   document.querySelectorAll('[data-overlay]').forEach((c) => (c.checked = !!state.overlays[c.dataset.overlay]));
   if (prefs.tab) openTab(prefs.tab);
   state.coplanar = !!prefs.coplanar; $('coplanar').checked = state.coplanar;
+  if (prefs.texture) state.texture = prefs.texture;
+  showTexture();
   state.presentation = !!prefs.presentation || new URLSearchParams(location.search).has('presentation');
   $('panel').classList.toggle('presenting', state.presentation); $('present').setAttribute('aria-pressed', String(state.presentation));
 
@@ -717,6 +727,7 @@ function boot(geom, isUE) {
   G('setalgorithm', state.algo);
   Object.entries(state.layers).forEach(([name, on]) => G('setlayer', name, on));
   G('setcoplanar', state.coplanar);
+  G('settexture', state.texture);
   G('ready');
   if (isUE) G('log', 'Panneau chargé');
 }

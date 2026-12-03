@@ -1,5 +1,6 @@
 #include "Geom3DViewer.h"
 #include "GeomCanvas.h"
+#include "Maths_T1.h"
 
 #include "Camera/CameraComponent.h"
 #include "Components/DirectionalLightComponent.h"
@@ -7,6 +8,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Canvas.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
@@ -25,6 +27,13 @@ namespace
 	constexpr float FieldOfView = 50.f;
 	constexpr float SpinSpeed = 12.f;
 	constexpr double SamePoint = 0.01;
+
+	// Textures importées dans le Content Browser, et matériau qui les applique (paramètre « Texture »)
+	const TCHAR* TextureFolder = TEXT("/Game/UI/Textures/");
+	const TCHAR* TextureMaterialName = TEXT("M_HullTexture");
+
+	// Une répétition de la texture tous les 5 m sur chaque face
+	constexpr double TextureTile = 500.0;
 
 	// Taille des tétraèdres du calque « cells », par rapport à leur taille réelle
 	constexpr double CellShrink = 0.8;
@@ -236,7 +245,8 @@ void AGeom3DViewer::ApplyVisibility()
 	FillLight->SetVisibility(bShown);
 	RimLight->SetVisibility(bShown);
 
-	UMaterialInterface* Surface = IsLayerOn(TEXT("texture")) && GridMaterial ? GridMaterial.Get() : FaceColor.Get();
+	UMaterialInterface* Textured = TexturedFaces ? static_cast<UMaterialInterface*>(TexturedFaces.Get()) : GridMaterial.Get();
+	UMaterialInterface* Surface = IsLayerOn(TEXT("texture")) && Textured ? Textured : FaceColor.Get();
 	if (Surface)
 	{
 		for (int32 Section = 0; Section < HullMesh->GetNumSections(); ++Section)
@@ -345,6 +355,29 @@ void AGeom3DViewer::SetTetrahedraMode(bool bEnabled)
 	}
 	bTetrahedra = bEnabled;
 	Recompute();
+}
+
+void AGeom3DViewer::SetTexture(const FString& Name)
+{
+	TexturedFaces = nullptr;
+	if (Name != TEXT("grille"))
+	{
+		if (!TextureMaterial)
+		{
+			TextureMaterial = LoadObject<UMaterialInterface>(nullptr, *FString::Printf(TEXT("%s%s.%s"), TextureFolder, TextureMaterialName, TextureMaterialName));
+		}
+		UTexture2D* Texture = LoadObject<UTexture2D>(nullptr, *FString::Printf(TEXT("%s%s.%s"), TextureFolder, *Name, *Name));
+		if (TextureMaterial && Texture)
+		{
+			TexturedFaces = UMaterialInstanceDynamic::Create(TextureMaterial, this);
+			TexturedFaces->SetTextureParameterValue(TEXT("Texture"), Texture);
+		}
+		else
+		{
+			UE_LOG(LogMaths_T1, Warning, TEXT("Texture %s ou matériau %s introuvable dans %s : grille utilisée."), *Name, TextureMaterialName, TextureFolder);
+		}
+	}
+	ApplyVisibility();
 }
 
 void AGeom3DViewer::SetLayer(const FString& Name, bool bVisible)
@@ -595,7 +628,7 @@ void AGeom3DViewer::BuildFaces()
 		{
 			Positions.Add(P);
 			Normals.Add(Normal);
-			UVs.Emplace(FVector::DotProduct(P - A, U) / 100.0, FVector::DotProduct(P - A, V) / 100.0);
+			UVs.Emplace(FVector::DotProduct(P - A, U) / TextureTile, FVector::DotProduct(P - A, V) / TextureTile);
 			Tangents.Emplace(U, false);
 		}
 		const bool bOutwardOrder = FVector::DotProduct(FVector::CrossProduct(B - A, C - A), Normal) > 0.0;

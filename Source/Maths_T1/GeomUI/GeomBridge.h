@@ -67,6 +67,10 @@ public:
 	UFUNCTION()
 	void SetCoplanar(bool bEnabled);
 
+	/** Vue 3D : texture des faces, "grille" ou le nom d'une texture de /Game/UI/Textures (T_Bois…). */
+	UFUNCTION()
+	void SetTexture(const FString& Name);
+
 	/** Calques dessinés par le C++ : "hull", "edges", "labels", "grid" ; en 3D "faces", "wire", "normals", "ground", "texture", "spin". */
 	UFUNCTION()
 	void SetLayer(const FString& Name, bool bVisible);

@@ -74,7 +74,7 @@ Le niveau ne contient rien : `AGeomTestGameMode` crée la caméra, le visualiseu
 
 - **Nuages 3D** : boule, sphère (tous les points sur l'enveloppe), cube, gaussien ; cas limites : 4 points, tétraèdre + intérieur, grille sur un cube (faces coplanaires), points tous coplanaires, doublons.
 - **Souris** : glisser dans le vide fait tourner la vue, clic molette la déplace, molette pour rapprocher. Un clic ajoute un point dans le plan de l'écran qui passe par le centre de la vue ; glisser un point le déplace dans ce plan ; clic droit le supprime.
-- **Rendu** : faces éclairées (trois lumières directionnelles), texture en option, arêtes en tubes, sommets de l'enveloppe en orange, points intérieurs en blanc, normales extérieures, sol qui reçoit l'ombre, rotation automatique.
+- **Rendu** : faces éclairées (trois lumières directionnelles), texture en option (grille, ou bois, marbre, métal, béton, briques : `Content/UI/Textures`, appliquées par `M_HullTexture`), arêtes en tubes, sommets de l'enveloppe en orange, points intérieurs en blanc, normales extérieures, sol qui reçoit l'ombre, rotation automatique.
 - **Faces coplanaires (partie 2)** : appelle `ResolveCoplanarFaces` après l'enveloppe.
 - **Vérifications** : surface fermée, orientation cohérente, normales vers l'extérieur, convexe et contient tous les points, Euler (S − A + F = 2), F = 2S − 4, sommets extrêmes comparés à une enveloppe 3D de référence en JS, critère de Delaunay 2D entre faces coplanaires voisines. La batterie et la courbe du banc d'essai marchent aussi en 3D.
 

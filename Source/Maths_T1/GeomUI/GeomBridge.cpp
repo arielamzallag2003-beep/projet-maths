@@ -179,6 +179,11 @@ void UGeomBridge::SetCoplanar(bool bEnabled)
 	if (AGeom3DViewer* V3 = Viewer.Get()) V3->SetResolveCoplanar(bEnabled);
 }
 
+void UGeomBridge::SetTexture(const FString& Name)
+{
+	if (AGeom3DViewer* V3 = Viewer.Get()) V3->SetTexture(Name);
+}
+
 void UGeomBridge::SetPoints(const FString& Packed)
 {
 	TArray<int32> Ids;

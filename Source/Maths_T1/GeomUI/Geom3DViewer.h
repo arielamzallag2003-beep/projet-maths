@@ -55,6 +55,8 @@ public:
 	void SetTetrahedraMode(bool bEnabled);
 	bool IsTetrahedraMode() const { return bTetrahedra; }
 	void SetLayer(const FString& Name, bool bVisible);
+	/** Texture du calque « texture » : "grille" (matériau du moteur) ou le nom d'une texture de /Game/UI/Textures. */
+	void SetTexture(const FString& Name);
 	void Recompute();
 
 	// --- Caméra ---
@@ -128,6 +130,13 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UMaterialInstanceDynamic> FaceColor;
+
+	/** M_HullTexture (paramètre « Texture ») et son instance pour la texture choisie, nulle pour la grille. */
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> TextureMaterial;
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInstanceDynamic> TexturedFaces;
 
 	TArray<FVector> Points;
 	TArray<int32> PointIds;
