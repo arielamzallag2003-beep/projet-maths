@@ -1,6 +1,6 @@
 # projet-maths
 
-Projet de géométrie algorithmique sous Unreal Engine 5.7 : enveloppes convexes (marche de Jarvis, Graham scan), triangulation incrémentale 2D, triangulation de Delaunay (flips d'arêtes, ajout et suppression de points), diagramme de Voronoï et enveloppe convexe incrémentale 3D.
+Projet de géométrie algorithmique sous Unreal Engine 5.7 : enveloppes convexes (marche de Jarvis, Graham scan), triangulation incrémentale 2D, triangulation de Delaunay (flips d'arêtes, ajout et suppression de points), diagramme de Voronoï, enveloppe convexe incrémentale 3D et tétraédrisation de Delaunay 3D.
 
 ## Prérequis
 
@@ -37,6 +37,7 @@ Tout le code des algorithmes est dans `Source/Maths_T1/` :
 | `DelaunayTriangulation.*` | Triangulation incrémentale, flips, noyau de Delaunay (ajout / suppression) |
 | `Voronoi/` | Diagramme de Voronoï par intersection de demi-plans, indépendant des autres fichiers ([détails](Source/Maths_T1/Voronoi/README.md)) |
 | `ConvexHull3D.*`, `GeometryTypes3D.h` | Enveloppe convexe incrémentale 3D (branche `Enzo/Algos3D`) |
+| `Delaunay3D.*` | Tétraédrisation de Delaunay 3D (Bowyer-Watson) et extraction de l'enveloppe convexe |
 | `GeomUI/` | Scène de test de l'UI (voir plus bas), sans lien avec les algorithmes |
 
 Toutes les fonctions sont exposées en Blueprint (`UBlueprintFunctionLibrary`), catégorie *Geometry*.
@@ -79,6 +80,16 @@ Le niveau ne contient rien : `AGeomTestGameMode` crée la caméra, le visualiseu
 
 L'enveloppe est appelée par réflexion (`GeomHull3DCall`) : la scène n'inclut aucun en-tête de `ConvexHull3D` et compile avec ou sans lui. Tant que la fonction n'est pas dans le module, le panneau l'indique et n'affiche que les points.
 
+### Tétraèdres (touche `7`)
+
+*Tétraèdres* appelle `UDelaunay3D::ComputeDelaunay3D` sur le même nuage.
+
+- **Construction** : tétraèdre de départ sur 4 points non coplanaires, puis insertion de chaque point par Bowyer-Watson. Les tétraèdres dont la sphère circonscrite contient le point forment une cavité, remplacée par des tétraèdres qui relient le point au bord de la cavité. Tous les tétraèdres sont gardés, avec leurs voisins par face.
+- **Extérieur** : chaque face de l'enveloppe porte un tétraèdre « fantôme » relié à un sommet à l'infini. Un point hors de l'enveloppe est en conflit avec les fantômes des faces qu'il voit (ou dont il est dans le plan et dans le cercle circonscrit), sans super-tétraèdre.
+- **Enveloppe** : les faces qui n'appartiennent qu'à un seul tétraèdre.
+- **Rendu** : calque *Tétraèdres séparés* (chaque tétraèdre rétréci vers son centre) ou enveloppe extraite, arêtes de tous les tétraèdres.
+- **Vérifications** : celles de l'enveloppe 3D sur les faces extraites, plus volume positif, adjacence réciproque, tous les points insérés, sphères circonscrites vides, volume total égal à celui de l'enveloppe de référence, faces d'enveloppe = faces à un seul tétraèdre.
+
 ### Rendu
 
 La scène est dessinée en 2D sur le Canvas du HUD (`AGeomHUD`, `FGeomCanvas`) : traits d'épaisseur constante à l'écran avec bords adoucis, régions remplies en dégradé, points en disques, étiquettes qui ne se chevauchent pas. Les tailles suivent l'échelle DPI, comme le panneau. La simulation navigateur (`sim.js`) dessine la même chose avec les mêmes couleurs : on règle l'apparence dans Chrome, puis on la reporte dans `AGeomVisualizer::Paint`.
@@ -91,7 +102,7 @@ La scène est dessinée en 2D sur le Canvas du HUD (`AGeomHUD`, `FGeomCanvas`) :
 | `Source/Maths_T1/GeomUI/GeomVisualizer.*` | Garde les points, appelle les algorithmes, dessine les résultats (`Paint`) |
 | `Source/Maths_T1/GeomUI/GeomHUD.*` | HUD qui appelle `Paint` à chaque frame |
 | `Source/Maths_T1/GeomUI/GeomCanvas.*` | Dessin 2D antialiasé sur le Canvas : traits, pointillés, disques, polygones, texte |
-| `Source/Maths_T1/GeomUI/Geom3DViewer.*` | Vue 3D : caméra en orbite, faces (`ProceduralMeshComponent`), arêtes, points, normales, sol, lumières |
+| `Source/Maths_T1/GeomUI/Geom3DViewer.*` | Vue 3D : caméra en orbite, faces (`ProceduralMeshComponent`), arêtes, points, normales, sol, lumières, tétraèdres |
 | `Source/Maths_T1/GeomUI/GeomHull3DCall.*` | Appel de `UConvexHull3D` par réflexion, lecture de ses sommets et faces |
 | `Source/Maths_T1/GeomUI/GeomTestPawn.*` | Caméra orthographique, X à droite et Y en haut |
 | `Source/Maths_T1/GeomUI/GeomTestPlayerController.*` | Souris et clavier dans le niveau |
