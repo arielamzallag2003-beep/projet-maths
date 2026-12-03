@@ -18,7 +18,9 @@ namespace
 		}
 	};
 
-	// Positif si D est du côté de la normale (B - A) x (C - A)
+	// ---------------------------------------------------------------- Prédicats
+
+	// 6 × volume signé : positif si D est du côté de la normale (B - A) x (C - A)
 	double Orient3D(const FVector& A, const FVector& B, const FVector& C, const FVector& D)
 	{
 		return FVector::DotProduct(FVector::CrossProduct(B - A, C - A), D - A);
@@ -31,9 +33,8 @@ namespace
 			+ R0[2] * (R1[0] * R2[1] - R1[1] * R2[0]);
 	}
 
-	// Vrai si E est strictement dans la sphère circonscrite de (A, B, C, D), tétraèdre orienté positivement.
-	// Déterminant 4x4 des lignes (X, Y, Z, X² + Y² + Z²) relatives à E, avec une marge relative aux arrondis :
-	// cinq points cosphériques (les coins d'un cube) ne sont pas en conflit
+	// E strictement dans la sphère de (A, B, C, D) orienté positivement : déterminant 4x4 des lignes
+	// (dx, dy, dz, d²) relatives à E, avec marge (5 points cosphériques ne sont pas en conflit)
 	bool IsInsideCircumsphere(const FVector& A, const FVector& B, const FVector& C, const FVector& D, const FVector& E)
 	{
 		double Rows[4][4];
@@ -91,6 +92,8 @@ namespace
 		return FIntVector(Ids[0], Ids[1], Ids[2]);
 	}
 
+	// ---------------------------------------------------------------- Maillage de tétraèdres
+
 	class FTetrahedralization
 	{
 	public:
@@ -111,8 +114,7 @@ namespace
 			Start.V[0] = A; Start.V[1] = B; Start.V[2] = C; Start.V[3] = D;
 			Cells.Add(Start);
 
-			// Un fantôme par face : le sommet opposé devient l'infini, et deux sommets sont échangés
-			// pour que le fantôme soit orienté vers l'extérieur
+			// Un fantôme par face : sommet opposé -> infini, deux sommets échangés pour l'orienter vers l'extérieur
 			TArray<int32> Created = { 0 };
 			for (int32 i = 0; i < 4; ++i)
 			{
@@ -157,8 +159,7 @@ namespace
 				}
 			}
 
-			// Chaque face du bord de la cavité est reliée au point : le sommet opposé est remplacé par le point,
-			// à la même place, donc l'orientation est conservée
+			// Chaque face du bord est reliée au point : V[i] -> point à la même place, orientation conservée
 			TArray<int32> Created;
 			for (const int32 CellID : Cavity)
 			{
@@ -251,6 +252,8 @@ namespace
 		}
 	};
 }
+
+// ---------------------------------------------------------------- Point d'entrée (A, B, C)
 
 bool UDelaunay3D::ComputeDelaunay3D(
 	const TArray<FVector>& InputPoints,

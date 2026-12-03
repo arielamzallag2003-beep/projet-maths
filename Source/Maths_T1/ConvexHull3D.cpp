@@ -7,34 +7,7 @@
 
 namespace
 {
-	// Calcule un point de référence situé à l'intérieur du volume actuel
-	FVector ComputeInteriorCentroid(const TArray<FVertex3D>& Vertices, const TArray<FFace3D>& Faces)
-	{
-		TSet<int32> ActiveVerts;
-		for (const FFace3D& Face : Faces)
-		{
-			if (!Face.bIsDeleted)
-			{
-				for (int32 VID : Face.VertexIDs)
-				{
-					ActiveVerts.Add(VID);
-				}
-			}
-		}
-
-		if (ActiveVerts.Num() == 0) return FVector::ZeroVector;
-
-		FVector Sum = FVector::ZeroVector;
-		for (int32 VID : ActiveVerts)
-		{
-			Sum += Vertices[VID].Position;
-		}
-		return Sum / static_cast<float>(ActiveVerts.Num());
-	}
-
-	// Critère de Delaunay 2D (déterminant du cercle circonscrit) avec une marge relative aux arrondis :
-	// quatre points cocycliques (les coins d'un carré) ne déclenchent pas de flip, sinon l'arête est
-	// flippée dans un sens puis dans l'autre jusqu'à la limite d'itérations
+	// Critère de Delaunay 2D avec marge relative : 4 points cocycliques (carré) ne flippent pas en boucle
 	bool IsClearlyInsideCircumcircle(const FVector& A, const FVector& B, const FVector& C, const FVector& P)
 	{
 		const double Orient = (B.X - A.X) * (C.Y - A.Y) - (B.Y - A.Y) * (C.X - A.X);
@@ -386,15 +359,12 @@ void UConvexHull3D::ComputeIncrementalConvexHull3D(
 	TSet<int32> ProcessedPoints = { idx0, idx1, idx2, idx3 };
 
 	// --- Étape 2 : Insertion incrémentale des points restants ---
-	// Tous les points sauf ceux du tétraèdre : un point placé avant idx3 est dans le plan du triangle
-	// de départ, mais peut être en dehors du triangle, donc un sommet de l'enveloppe
+	// Tous les points sauf le tétraèdre, y compris ceux d'indice < idx3 (hors du triangle de départ)
 	for (int32 p = 0; p < OutVertices.Num(); ++p)
 	{
 		if (ProcessedPoints.Contains(p)) continue;
 
 		const FVector P = OutVertices[p].Position;
-		//const FVector CurrentInterior = ComputeInteriorCentroid(OutVertices, OutFaces);
-
 		// 2a) Trouver toutes les facettes "vues" depuis le point P
 		TArray<int32> VisibleFaceIDs;
 		for (int32 f = 0; f < OutFaces.Num(); ++f)
@@ -928,8 +898,7 @@ void UConvexHull3D::ResolveCoplanarFaces(
 					continue;
 				}
 
-				// Copie des sommets : CreateOrientedFace peut ajouter une arête et réallouer Edges,
-				// la référence Edge ne doit plus être lue après le premier appel
+				// Copie : CreateOrientedFace peut réallouer Edges, la référence Edge devient invalide
 				const int32 EdgeV1 = Edge.V1_ID;
 				const int32 EdgeV2 = Edge.V2_ID;
 

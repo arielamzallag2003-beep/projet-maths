@@ -20,19 +20,9 @@ struct FTetrahedron3D
 };
 
 /**
- * Tétraédrisation de Delaunay 3D par insertion incrémentale (méthode de Bowyer-Watson).
- *
- * A. Un tétraèdre de départ est construit sur 4 points non coplanaires, puis chaque point est inséré :
- *    les tétraèdres dont la sphère circonscrite le contient forment une cavité, retirée puis remplie
- *    par des tétraèdres qui relient le point aux faces du bord de la cavité. Les tétraèdres intérieurs
- *    sont conservés, avec leurs voisins par face.
- * B. Le critère de la sphère vide est respecté à chaque insertion, ce qui donne la même triangulation
- *    que les flips 2-3 / 3-2.
- * C. L'enveloppe convexe est extraite : ce sont les faces qui n'appartiennent qu'à un seul tétraèdre.
- *
- * L'extérieur est représenté par des tétraèdres « fantômes » qui relient chaque face de l'enveloppe à
- * un sommet à l'infini : un point hors de l'enveloppe est en conflit avec les fantômes des faces qu'il
- * voit, ce qui évite le super-tétraèdre et ses faces manquantes sur l'enveloppe.
+ * Partie 3 : tétraédrisation de Delaunay 3D par Bowyer-Watson (cavité des sphères en conflit).
+ * A : tétraèdre de départ puis insertion (Insert) · B : sphère vide (IsInsideCircumsphere)
+ * C : enveloppe = faces à un seul tétraèdre. L'extérieur est fait de tétraèdres fantômes (sommet infini).
  */
 UCLASS(BlueprintType)
 class MATHS_T1_API UDelaunay3D : public UObject

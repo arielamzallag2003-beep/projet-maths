@@ -559,8 +559,7 @@ void AGeom3DViewer::BuildFaces()
 		return;
 	}
 
-	// Chaque face est émise deux fois (un sens de parcours par côté), toujours avec la normale extérieure :
-	// la face est visible et éclairée correctement quel que soit le sens rendu par Unreal.
+	// Chaque face émise dans les deux sens avec la normale extérieure : visible et bien éclairée des deux côtés
 	TArray<FVector> Positions, Normals;
 	TArray<FVector2D> UVs;
 	TArray<FProcMeshTangent> Tangents;
@@ -714,8 +713,7 @@ void AGeom3DViewer::UpdateCamera()
 	const FVector Forward = Axes.GetUnitAxis(EAxis::X);
 	const FVector Right = Axes.GetUnitAxis(EAxis::Y);
 
-	// Le panneau couvre la gauche de l'écran : la caméra glisse vers la gauche pour que le centre
-	// de la vue tombe au milieu de la zone libre
+	// Décalage vers la gauche : le centre de la vue tombe au milieu de la zone libre à droite du panneau
 	const double HalfWidth = Distance * FMath::Tan(FMath::DegreesToRadians(FieldOfView * 0.5));
 	const double Shift = ViewportSize.X > 0.0 ? PanelPx / ViewportSize.X * HalfWidth : 0.0;
 	Camera->SetWorldLocationAndRotation(Target - Forward * Distance - Right * Shift, Rotation);

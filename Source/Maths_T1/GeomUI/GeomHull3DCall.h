@@ -13,12 +13,8 @@ struct FGeomHull3DOutput
 };
 
 /**
- * Appel de l'enveloppe convexe 3D (UConvexHull3D, branche Enzo/Algos3D) par réflexion.
- *
- * La scène de test n'inclut aucun de ses en-têtes : elle compile et tourne avec ou sans ses
- * fichiers, et rien n'est à modifier le jour où ils arrivent dans main. Les paramètres sont lus
- * dans l'ordre de déclaration (points, sommets, arêtes, faces), les champs des structures par
- * leur nom : Position, VertexIDs, bIsDeleted.
+ * Appel de UConvexHull3D par réflexion : la scène compile sans ses en-têtes. Paramètres lus dans l'ordre
+ * (points, sommets, arêtes, faces), champs par leur nom (Position, VertexIDs, bIsDeleted).
  */
 namespace GeomHull3DCall
 {

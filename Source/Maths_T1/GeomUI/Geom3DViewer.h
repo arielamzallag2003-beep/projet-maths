@@ -20,14 +20,9 @@ class APlayerController;
 DECLARE_MULTICAST_DELEGATE(FOnGeom3DChanged);
 
 /**
- * Vue 3D de la scène de test : nuage de points, enveloppe convexe 3D (UConvexHull3D, appelée
- * par GeomHull3DCall) éclairée et texturée, arêtes, normales, sol avec ombre, caméra en orbite.
- * En mode tétraèdres, la tétraédrisation de Delaunay (UDelaunay3D) remplace l'enveloppe : faces
- * extraites, arêtes de tous les tétraèdres, et calque « cells » pour voir chaque tétraèdre rétréci.
- *
- * Les points sont dans le repère du cours (main droite, z en haut). Unreal est en main gauche :
- * l'affichage retourne y (voir ToWorld) pour que l'enveloppe apparaisse comme au tableau.
- * L'algorithme reçoit les coordonnées du cours, sans retournement.
+ * Vue 3D de la scène de test : enveloppe (UConvexHull3D via GeomHull3DCall) ou tétraèdres (UDelaunay3D),
+ * éclairés, avec arêtes, normales, sol et caméra en orbite. Points dans le repère du cours (main droite,
+ * z en haut) : l'affichage retourne y (ToWorld), les algorithmes reçoivent les coordonnées sans retournement.
  */
 UCLASS()
 class MATHS_T1_API AGeom3DViewer : public AActor
