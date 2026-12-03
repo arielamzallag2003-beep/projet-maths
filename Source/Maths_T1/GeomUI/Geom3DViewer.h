@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "GeomHull3DCall.h"
+#include "Delaunay3D.h"
 #include "Geom3DViewer.generated.h"
 
 class UCameraComponent;
@@ -21,6 +22,8 @@ DECLARE_MULTICAST_DELEGATE(FOnGeom3DChanged);
 /**
  * Vue 3D de la scène de test : nuage de points, enveloppe convexe 3D (UConvexHull3D, appelée
  * par GeomHull3DCall) éclairée et texturée, arêtes, normales, sol avec ombre, caméra en orbite.
+ * En mode tétraèdres, la tétraédrisation de Delaunay (UDelaunay3D) remplace l'enveloppe : faces
+ * extraites, arêtes de tous les tétraèdres, et calque « cells » pour voir chaque tétraèdre rétréci.
  *
  * Les points sont dans le repère du cours (main droite, z en haut). Unreal est en main gauche :
  * l'affichage retourne y (voir ToWorld) pour que l'enveloppe apparaisse comme au tableau.
@@ -53,6 +56,9 @@ public:
 
 	// --- Réglages venant du panneau ---
 	void SetResolveCoplanar(bool bEnabled);
+	/** Tétraédrisation de Delaunay (partie 3) au lieu de l'enveloppe incrémentale. */
+	void SetTetrahedraMode(bool bEnabled);
+	bool IsTetrahedraMode() const { return bTetrahedra; }
 	void SetLayer(const FString& Name, bool bVisible);
 	void Recompute();
 
@@ -135,6 +141,9 @@ private:
 	bool bShown = false;
 	int32 SavedAntiAliasing = INDEX_NONE;
 	bool bResolveCoplanar = false;
+	bool bTetrahedra = false;
+	TArray<FTetrahedron3D> Tetrahedra;
+	int32 SkippedPoints = 0;
 	TMap<FString, bool> Layers;
 
 	bool bAvailable = false;
@@ -155,6 +164,10 @@ private:
 	bool IsLayerOn(const FString& Name) const;
 	void Rebuild();
 	void BuildFaces();
+	void RunHull();
+	void RunTetrahedra();
+	/** Sommet K du tétraèdre T, rapproché du centre du tétraèdre quand le calque « cells » est actif. */
+	FVector TetraCorner(const FTetrahedron3D& Tetra, int32 K) const;
 	void BuildEdges(float Radius);
 	void BuildNormals(float Length, float Radius);
 	void UpdatePointsMarkers(float Radius);

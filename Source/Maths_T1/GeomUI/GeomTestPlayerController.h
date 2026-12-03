@@ -96,6 +96,7 @@ private:
 	void OnKey4() { if (OnShortcut) OnShortcut(TEXT("algo:delaunay")); }
 	void OnKey5() { if (OnShortcut) OnShortcut(TEXT("algo:voronoi")); }
 	void OnKey6() { if (OnShortcut) OnShortcut(TEXT("algo:hull3d")); }
+	void OnKey7() { if (OnShortcut) OnShortcut(TEXT("algo:tet3d")); }
 	void OnKeyUndo();
 	void OnKeyRedo();
 	void OnToolAdd() { Tool = EGeomTool::Add; if (OnShortcut) OnShortcut(TEXT("tool:add")); }

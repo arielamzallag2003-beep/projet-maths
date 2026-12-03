@@ -43,6 +43,7 @@ void AGeomTestPlayerController::SetupInputComponent()
 	InputComponent->BindKey(EKeys::Four, IE_Pressed, this, &AGeomTestPlayerController::OnKey4);
 	InputComponent->BindKey(EKeys::Five, IE_Pressed, this, &AGeomTestPlayerController::OnKey5);
 	InputComponent->BindKey(EKeys::Six, IE_Pressed, this, &AGeomTestPlayerController::OnKey6);
+	InputComponent->BindKey(EKeys::Seven, IE_Pressed, this, &AGeomTestPlayerController::OnKey7);
 	InputComponent->BindKey(EKeys::A, IE_Pressed, this, &AGeomTestPlayerController::OnToolAdd);
 	InputComponent->BindKey(EKeys::M, IE_Pressed, this, &AGeomTestPlayerController::OnToolMove);
 	InputComponent->BindKey(EKeys::X, IE_Pressed, this, &AGeomTestPlayerController::OnToolDelete);

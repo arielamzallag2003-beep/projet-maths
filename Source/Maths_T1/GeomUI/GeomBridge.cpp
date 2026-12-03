@@ -141,9 +141,10 @@ void UGeomBridge::SetAlgorithm(const FString& Id)
 	else if (Id == TEXT("incr")) A = EGeomAlgorithm::Incremental;
 	else if (Id == TEXT("delaunay")) A = EGeomAlgorithm::Delaunay;
 	else if (Id == TEXT("voronoi")) A = EGeomAlgorithm::Voronoi;
-	else if (Id == TEXT("hull3d"))
+	else if (Id == TEXT("hull3d") || Id == TEXT("tet3d"))
 	{
 		Algorithm = Id;
+		if (AGeom3DViewer* V3 = Viewer.Get()) V3->SetTetrahedraMode(Id == TEXT("tet3d"));
 		SetMode3D(true);
 		return;
 	}

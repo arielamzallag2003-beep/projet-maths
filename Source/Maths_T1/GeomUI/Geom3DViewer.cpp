@@ -9,6 +9,7 @@
 #include "Engine/StaticMesh.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ProceduralMeshComponent.h"
 #include "UObject/ConstructorHelpers.h"
@@ -24,6 +25,9 @@ namespace
 	constexpr float FieldOfView = 50.f;
 	constexpr float SpinSpeed = 12.f;
 	constexpr double SamePoint = 0.01;
+
+	// Taille des tétraèdres du calque « cells », par rapport à leur taille réelle
+	constexpr double CellShrink = 0.8;
 
 	FString JsonNum(double V, int32& NonFinite)
 	{
@@ -136,6 +140,7 @@ AGeom3DViewer::AGeom3DViewer()
 	Layers.Add(TEXT("ground"), true);
 	Layers.Add(TEXT("texture"), false);
 	Layers.Add(TEXT("spin"), false);
+	Layers.Add(TEXT("cells"), true);
 }
 
 void AGeom3DViewer::BeginPlay()
@@ -332,22 +337,42 @@ void AGeom3DViewer::SetResolveCoplanar(bool bEnabled)
 	Recompute();
 }
 
+void AGeom3DViewer::SetTetrahedraMode(bool bEnabled)
+{
+	if (bTetrahedra == bEnabled)
+	{
+		return;
+	}
+	bTetrahedra = bEnabled;
+	Recompute();
+}
+
 void AGeom3DViewer::SetLayer(const FString& Name, bool bVisible)
 {
+	const bool bChanged = IsLayerOn(Name) != bVisible;
 	Layers.FindOrAdd(Name) = bVisible;
+	if (bChanged && bTetrahedra && Name == TEXT("cells"))
+	{
+		Rebuild();
+	}
 	ApplyVisibility();
 }
 
 void AGeom3DViewer::Recompute()
 {
 	Hull = FGeomHull3DOutput();
+	Tetrahedra.Reset();
+	SkippedPoints = 0;
 	HullPointIds.Reset();
 	LastMs = 0.0;
-	bAvailable = GeomHull3DCall::IsAvailable();
 
-	if (bAvailable && Points.Num() >= 4)
+	if (bTetrahedra)
 	{
-		GeomHull3DCall::Run(Points, bResolveCoplanar, Hull, LastMs);
+		RunTetrahedra();
+	}
+	else
+	{
+		RunHull();
 	}
 
 	TSet<int32> Used;
@@ -372,6 +397,56 @@ void AGeom3DViewer::Recompute()
 	++ResultSeq;
 	Rebuild();
 	OnResultChanged.Broadcast();
+}
+
+void AGeom3DViewer::RunHull()
+{
+	bAvailable = GeomHull3DCall::IsAvailable();
+	if (bAvailable && Points.Num() >= 4)
+	{
+		GeomHull3DCall::Run(Points, bResolveCoplanar, Hull, LastMs);
+	}
+}
+
+void AGeom3DViewer::RunTetrahedra()
+{
+	bAvailable = true;
+	if (Points.Num() < 4)
+	{
+		return;
+	}
+
+	const double Start = FPlatformTime::Seconds();
+	GetMutableDefault<UDelaunay3D>()->ComputeDelaunay3D(Points, Hull.Vertices, Tetrahedra, Hull.Faces, SkippedPoints);
+	LastMs = (FPlatformTime::Seconds() - Start) * 1000.0;
+
+	TSet<TPair<int32, int32>> Edges;
+	for (const FTetrahedron3D& Tetra : Tetrahedra)
+	{
+		for (int32 a = 0; a < 4; ++a)
+		{
+			for (int32 b = a + 1; b < 4; ++b)
+			{
+				Edges.Add(TPair<int32, int32>(FMath::Min(Tetra.VertexIDs[a], Tetra.VertexIDs[b]), FMath::Max(Tetra.VertexIDs[a], Tetra.VertexIDs[b])));
+			}
+		}
+	}
+	Hull.EdgeCount = Edges.Num();
+}
+
+FVector AGeom3DViewer::TetraCorner(const FTetrahedron3D& Tetra, int32 K) const
+{
+	const FVector Corner = ToWorld(Hull.Vertices[Tetra.VertexIDs[K]]);
+	if (!IsLayerOn(TEXT("cells")))
+	{
+		return Corner;
+	}
+	FVector Center = FVector::ZeroVector;
+	for (const int32 Id : Tetra.VertexIDs)
+	{
+		Center += ToWorld(Hull.Vertices[Id]) * 0.25;
+	}
+	return FMath::Lerp(Center, Corner, CellShrink);
 }
 
 // ---------------------------------------------------------------- Rendu
@@ -439,15 +514,49 @@ float AGeom3DViewer::PointRadiusOf(float SceneRadiusCm)
 void AGeom3DViewer::BuildFaces()
 {
 	HullMesh->ClearAllMeshSections();
-	if (Hull.Faces.Num() == 0)
+
+	// Triangles à dessiner, chacun avec un point intérieur pour orienter sa normale
+	struct FDrawTriangle
+	{
+		FVector A, B, C, Inside;
+	};
+	TArray<FDrawTriangle> Triangles;
+
+	if (bTetrahedra && IsLayerOn(TEXT("cells")))
+	{
+		for (const FTetrahedron3D& Tetra : Tetrahedra)
+		{
+			FVector Corners[4];
+			FVector Center = FVector::ZeroVector;
+			for (int32 k = 0; k < 4; ++k)
+			{
+				Corners[k] = TetraCorner(Tetra, k);
+				Center += Corners[k] * 0.25;
+			}
+			for (int32 Skip = 0; Skip < 4; ++Skip)
+			{
+				const int32 I0 = Skip == 0 ? 1 : 0;
+				const int32 I1 = Skip <= 1 ? 2 : 1;
+				const int32 I2 = Skip <= 2 ? 3 : 2;
+				Triangles.Add({ Corners[I0], Corners[I1], Corners[I2], Center });
+			}
+		}
+	}
+	else
+	{
+		FVector Inside = FVector::ZeroVector;
+		for (const FVector& V : Hull.Vertices)
+		{
+			Inside += ToWorld(V) / Hull.Vertices.Num();
+		}
+		for (const FIntVector& Face : Hull.Faces)
+		{
+			Triangles.Add({ ToWorld(Hull.Vertices[Face.X]), ToWorld(Hull.Vertices[Face.Y]), ToWorld(Hull.Vertices[Face.Z]), Inside });
+		}
+	}
+	if (Triangles.Num() == 0)
 	{
 		return;
-	}
-
-	FVector Inside = FVector::ZeroVector;
-	for (const FVector& V : Hull.Vertices)
-	{
-		Inside += ToWorld(V) / Hull.Vertices.Num();
 	}
 
 	// Chaque face est émise deux fois (un sens de parcours par côté), toujours avec la normale extérieure :
@@ -456,7 +565,7 @@ void AGeom3DViewer::BuildFaces()
 	TArray<FVector2D> UVs;
 	TArray<FProcMeshTangent> Tangents;
 	TArray<int32> Outer, Inner;
-	const int32 Count = Hull.Faces.Num();
+	const int32 Count = Triangles.Num();
 	Positions.Reserve(Count * 3);
 	Normals.Reserve(Count * 3);
 	UVs.Reserve(Count * 3);
@@ -464,18 +573,18 @@ void AGeom3DViewer::BuildFaces()
 	Outer.Reserve(Count * 3);
 	Inner.Reserve(Count * 3);
 
-	for (const FIntVector& Face : Hull.Faces)
+	for (const FDrawTriangle& Triangle : Triangles)
 	{
-		const FVector A = ToWorld(Hull.Vertices[Face.X]);
-		const FVector B = ToWorld(Hull.Vertices[Face.Y]);
-		const FVector C = ToWorld(Hull.Vertices[Face.Z]);
+		const FVector& A = Triangle.A;
+		const FVector& B = Triangle.B;
+		const FVector& C = Triangle.C;
 		FVector Normal = FVector::CrossProduct(B - A, C - A);
 		if (Normal.IsNearlyZero())
 		{
 			continue;
 		}
 		Normal.Normalize();
-		if (FVector::DotProduct(Normal, A - Inside) < 0.0)
+		if (FVector::DotProduct(Normal, A - Triangle.Inside) < 0.0)
 		{
 			Normal = -Normal;
 		}
@@ -503,6 +612,30 @@ void AGeom3DViewer::BuildFaces()
 void AGeom3DViewer::BuildEdges(float Radius)
 {
 	EdgeTubes->ClearInstances();
+	if (bTetrahedra)
+	{
+		// Toutes les arêtes, intérieures comprises ; rétrécies avec leur tétraèdre quand « cells » est actif
+		const bool bCells = IsLayerOn(TEXT("cells"));
+		TSet<TPair<int32, int32>> Seen;
+		for (const FTetrahedron3D& Tetra : Tetrahedra)
+		{
+			for (int32 a = 0; a < 4; ++a)
+			{
+				for (int32 b = a + 1; b < 4; ++b)
+				{
+					const TPair<int32, int32> Key(FMath::Min(Tetra.VertexIDs[a], Tetra.VertexIDs[b]), FMath::Max(Tetra.VertexIDs[a], Tetra.VertexIDs[b]));
+					if (!bCells && Seen.Contains(Key))
+					{
+						continue;
+					}
+					Seen.Add(Key);
+					EdgeTubes->AddInstance(Segment(TetraCorner(Tetra, a), TetraCorner(Tetra, b), Radius), true);
+				}
+			}
+		}
+		return;
+	}
+
 	TSet<TPair<int32, int32>> Done;
 	for (const FIntVector& Face : Hull.Faces)
 	{
@@ -799,6 +932,22 @@ FString AGeom3DViewer::ResultToJson() const
 		Used.Add(F.Y);
 		Used.Add(F.Z);
 	}
+	if (bTetrahedra)
+	{
+		FString Tets;
+		for (int32 i = 0; i < Tetrahedra.Num(); ++i)
+		{
+			const FTetrahedron3D& T = Tetrahedra[i];
+			Tets += FString::Printf(TEXT("%s[%d,%d,%d,%d,%d,%d,%d,%d]"), i ? TEXT(",") : TEXT(""),
+				T.VertexIDs[0], T.VertexIDs[1], T.VertexIDs[2], T.VertexIDs[3], T.NeighborIDs[0], T.NeighborIDs[1], T.NeighborIDs[2], T.NeighborIDs[3]);
+		}
+		return FString::Printf(
+			TEXT("{\"algo\":\"tet3d\",\"kind\":\"tet3d\",\"call\":\"UDelaunay3D::ComputeDelaunay3D\",\"ms\":%.4f,\"n\":%d,\"seq\":%d,\"firstId\":%d,\"available\":true,\"coplanar\":true,")
+			TEXT("\"verts\":[%s],\"faces\":[%s],\"tets\":[%s],\"counts\":{\"vertices\":%d,\"edges\":%d,\"faces\":%d,\"tetrahedra\":%d,\"skipped\":%d,\"deleted\":0,\"badIndex\":0,\"nonFinite\":%d}}"),
+			FMath::IsFinite(LastMs) ? LastMs : 0.0, Points.Num(), ResultSeq, PointIds.Num() ? PointIds[0] : 0, *Verts, *Faces, *Tets,
+			Used.Num(), Hull.EdgeCount, Hull.Faces.Num(), Tetrahedra.Num(), SkippedPoints, NonFinite);
+	}
+
 	const bool bCanCoplanar = GeomHull3DCall::CanResolveCoplanar();
 	const bool bCoplanar = bResolveCoplanar && bCanCoplanar;
 	const TCHAR* Call = bCoplanar ? TEXT("ComputeIncrementalConvexHull3D + ResolveCoplanarFaces") : TEXT("ComputeIncrementalConvexHull3D");
