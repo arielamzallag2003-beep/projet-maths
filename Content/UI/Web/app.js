@@ -11,7 +11,7 @@
 'use strict';
 
 const $ = (id) => document.getElementById(id);
-const ALGOS = ['jarvis', 'graham', 'incr', 'delaunay', 'voronoi', 'hull3d'];
+const ALGOS = ['jarvis', 'graham', 'incr', 'delaunay', 'voronoi', 'hull3d', 'tet3d'];
 // Pas encore terminés : masqués et verrouillés en mode présentation (voir data-wip dans index.html)
 const WIP = ['incr', 'delaunay'];
 const CALLS = {
@@ -21,9 +21,10 @@ const CALLS = {
   delaunay: 'IncrementalTriangulation2D + FlipEdgesToDelaunay',
   voronoi: 'ComputeVoronoiHalfPlanes',
   hull3d: 'ComputeIncrementalConvexHull3D',
+  tet3d: 'UDelaunay3D::ComputeDelaunay3D',
 };
-const SHORT = { jarvis: 'Jarvis', graham: 'Graham', incr: 'Incr.', delaunay: 'Delaunay', voronoi: 'Voronoï', hull3d: 'Env. 3D' };
-const CURVE_COLORS = { jarvis: '#ffb547', graham: '#ff7a59', incr: '#5fa8ff', delaunay: '#c58bff', voronoi: '#4fd1c5', hull3d: '#8fa8ff' };
+const SHORT = { jarvis: 'Jarvis', graham: 'Graham', incr: 'Incr.', delaunay: 'Delaunay', voronoi: 'Voronoï', hull3d: 'Env. 3D', tet3d: 'Tétra. 3D' };
+const CURVE_COLORS = { jarvis: '#ffb547', graham: '#ff7a59', incr: '#5fa8ff', delaunay: '#c58bff', voronoi: '#4fd1c5', hull3d: '#8fa8ff', tet3d: '#7fe0b0' };
 const OVERLAY_COLORS = { reference: '#7a8597', circles: '#7d5aa8', voronoi: '#4fd1c5', dual: '#5fa8ff', diffMissing: '#ff5d7a', diffExtra: '#c58bff' };
 const GEN_NAMES = {
   disc: 'disque', gauss: 'gaussien', clusters: 'amas', circle: 'cercle', grid: 'grille', line: 'alignés',
@@ -33,7 +34,8 @@ const GEN3_NAMES = {
   ball: 'boule', sphere: 'sphère', cube: 'cube', gauss: 'gaussien 3D',
   four: '4 points', tetra: 'tétraèdre + intérieur', boxgrid: 'grille sur un cube', flat: 'coplanaires', duplicates: 'doublons 3D',
 };
-const dimOf = (id) => (id === 'hull3d' ? 3 : 2);
+const dimOf = (id) => (id === 'hull3d' || id === 'tet3d' ? 3 : 2);
+const is3D = (kind) => kind === 'hull3d' || kind === 'tet3d';
 
 const state = {
   geom: null, isUE: false,
@@ -125,7 +127,7 @@ function ref(kind) {
 }
 
 /* ---------- Algorithme, outil ---------- */
-const familyOf = (id) => (id === 'jarvis' || id === 'graham' ? 'hull' : id === 'voronoi' ? 'voronoi' : id === 'hull3d' ? 'hull3d' : 'tri');
+const familyOf = (id) => (id === 'jarvis' || id === 'graham' ? 'hull' : id === 'voronoi' ? 'voronoi' : id === 'hull3d' || id === 'tet3d' ? 'hull3d' : 'tri');
 
 // 2D et 3D ont chacune leurs points, leur résultat et leur historique : on échange au changement d'espace
 function switchDim(dim) {
@@ -285,7 +287,9 @@ function render() {
   const c = r.counts || {};
   $('callName').textContent = r.call || CALLS[r.algo];
   $('callMs').textContent = `${fmt(r.ms, r.ms < 10 ? 2 : 1)} ms`;
-  $('callIo').innerHTML = r.kind === 'hull3d'
+  $('callIo').innerHTML = r.kind === 'tet3d'
+    ? `Entrée <b>${r.n}</b> points → <b>${c.tetrahedra ?? 0}</b> tétraèdres · <b>${c.faces ?? 0}</b> faces d'enveloppe · <b>${c.edges ?? 0}</b> arêtes${c.skipped ? ` · ${c.skipped} doublon${c.skipped > 1 ? 's' : ''}` : ''}`
+    : r.kind === 'hull3d'
     ? (r.available ? `Entrée <b>${r.n}</b> points → <b>${c.faces ?? 0}</b> faces · <b>${c.edges ?? 0}</b> arêtes · <b>${c.vertices ?? 0}</b> sommets${r.coplanar ? ' · coplanaires traitées' : state.coplanar && r.coplanarAvailable === false ? ' · ResolveCoplanarFaces absente' : ''}` : 'UConvexHull3D introuvable dans le module : branche Enzo/Algos3D pas encore fusionnée.')
     : r.kind === 'hull'
     ? `Entrée <b>${r.n}</b> points → sortie <b>${r.hull.length}</b> sommet${r.hull.length > 1 ? 's' : ''}`
@@ -293,9 +297,9 @@ function render() {
     ? `Entrée <b>${r.n}</b> points → <b>${r.cells.length}</b> régions · <b>${c.edges ?? 0}</b> arêtes · <b>${c.vertices ?? 0}</b> sommets`
     : `Entrée <b>${r.n}</b> points → <b>${c.faces ?? r.tris.length}</b> faces · <b>${c.edges ?? 0}</b> arêtes · <b>${c.vertices ?? 0}</b> sommets${r.kernel ? ' · mode noyau' : ''}`;
 
-  $('sH').textContent = r.kind === 'hull3d' ? (c.vertices ?? '–') : r.kind === 'hull' ? r.hull.length : ref('hull').length;
+  $('sH').textContent = is3D(r.kind) ? (c.vertices ?? '–') : r.kind === 'hull' ? r.hull.length : ref('hull').length;
   $('sMs').textContent = fmt(r.ms, r.ms < 10 ? 2 : 0);
-  const graph = r.kind === 'tri' || r.kind === 'voronoi' || r.kind === 'hull3d';
+  const graph = r.kind === 'tri' || r.kind === 'voronoi' || is3D(r.kind);
   $('sF').textContent = graph ? (c.faces ?? r.tris.length) : '–';
   $('sE').textContent = graph ? (c.edges ?? 0) : '–';
   $('sV').textContent = graph ? (c.vertices ?? 0) : '–';
@@ -313,7 +317,7 @@ function render() {
 function verdictOf(r, checks, points) {
   const c = r.counts || {};
   const ko = checks.filter((x) => x.ok === false), ok = checks.filter((x) => x.ok === true).length;
-  if (r.kind === 'hull3d') {
+  if (is3D(r.kind)) {
     if (!r.available) return { state: 'empty', text: 'UConvexHull3D absente : branche d\'Enzo pas encore fusionnée', first: 'fonction absente' };
     if (!r.faces.length && Geo3.hull(points)) return { state: 'empty', text: 'Sortie vide : fonction encore à écrire ?', first: 'sortie vide' };
   } else {
@@ -379,16 +383,17 @@ window.onGeomResult = (raw) => {
   if (dimOf(r.algo) !== state.dim) return;
   state.result = r;
   if (r.algo && r.algo !== state.algo) showAlgo(r.algo);
-  state.checks = r.kind === 'hull3d' ? runChecks3D(r, state.points) : runChecks(r, state.points, () => ref('del'));
+  state.checks = is3D(r.kind) ? runChecks3D(r, state.points) : runChecks(r, state.points, () => ref('del'));
   render();
   pushOverlays();
   if (state.hoverId > 0) renderHover();
 };
 function normalize(r) {
   const toP = (a) => ({ x: +a[0], y: +a[1] });
-  if (r.kind === 'hull3d') {
+  if (is3D(r.kind)) {
     const verts = (r.verts || []).filter((v) => v.length === 3).map((v) => ({ x: +v[0], y: +v[1], z: +v[2] }));
-    return { ...r, available: !!r.available, coplanar: !!r.coplanar, verts, faces: (r.faces || []).filter((f) => f.length === 3 && f.every((i) => i >= 0 && i < verts.length)), counts: r.counts || {} };
+    const tets = (r.tets || []).filter((t) => t.length === 8).map((t) => ({ v: t.slice(0, 4).map(Number), n: t.slice(4).map(Number) }));
+    return { ...r, available: !!r.available, coplanar: !!r.coplanar, verts, faces: (r.faces || []).filter((f) => f.length === 3 && f.every((i) => i >= 0 && i < verts.length)), tets, counts: r.counts || {} };
   }
   return {
     ...r,
@@ -487,7 +492,7 @@ function request(points, algo) {
 }
 function caseResult(r, points) {
   if (!r) return { cls: 'ko', label: 'pas de réponse', detail: 'Rien reçu en 5 s', ms: null };
-  const is3 = r.kind === 'hull3d', checks = is3 ? runChecks3D(r, points) : runChecks(r, points);
+  const is3 = is3D(r.kind), checks = is3 ? runChecks3D(r, points) : runChecks(r, points);
   const v = verdictOf(r, checks, is3 ? Geo3.unique(points) : Geo.unique(points));
   return { cls: v.state === 'ok' ? 'ok' : v.state === 'empty' ? 'empty' : 'ko', label: v.state === 'ok' ? 'OK' : v.state === 'empty' ? 'vide' : 'échec', detail: v.first, ms: r.ms };
 }
@@ -658,7 +663,7 @@ window.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); undo(); return; }
   if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); redo(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  if (/^[1-6]$/.test(e.key)) selectAlgo(ALGOS[+e.key - 1]);
+  if (/^[1-7]$/.test(e.key)) selectAlgo(ALGOS[+e.key - 1]);
   else if (k === 'a') selectTool('add');
   else if (k === 'm') selectTool('move');
   else if (k === 'x') selectTool('del');

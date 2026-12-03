@@ -554,7 +554,112 @@ const Geo3 = (() => {
     return F;
   }
 
-  return { pk, unique, extent, cloud, hull, vertexSet, edgesOf, coplanarPairs, flipCoplanar, orient, normal, dot, sub, len };
+  // Tétraédrisation de Delaunay (Bowyer-Watson, sommet à l'infini), même méthode que UDelaunay3D
+  function tetrahedralize(points) {
+    const INF = -1, input = points.map((p) => [p.x, p.y, p.z]);
+
+    const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    // Sommets uniques
+    const P = [], remap = [];
+    let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (const p of input) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], p[k]); hi[k] = Math.max(hi[k], p[k]); }
+    const L = Math.max(1e-9, Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]));
+    const mergeTol = 1e-9 * L;
+    for (const p of input) {
+      let id = P.findIndex((q) => Math.abs(q[0] - p[0]) <= mergeTol && Math.abs(q[1] - p[1]) <= mergeTol && Math.abs(q[2] - p[2]) <= mergeTol);
+      if (id < 0) { id = P.length; P.push(p); }
+      remap.push(id);
+    }
+    const orientTol = 1e-12 * L * L * L;
+    const orient = (a, b, c, d) => dot(cross(sub(b, a), sub(c, a)), sub(d, a));
+    // > 0 : e strictement dans la sphère de (a,b,c,d), tétraèdre orienté positivement
+    const inSphere = (a, b, c, d, e) => {
+      const r = [a, b, c, d].map((q) => { const v = sub(q, e); return [v[0], v[1], v[2], dot(v, v)]; });
+      const det3 = (m0, m1, m2, i, j, k) => m0[i] * (m1[j] * m2[k] - m1[k] * m2[j]) - m0[j] * (m1[i] * m2[k] - m1[k] * m2[i]) + m0[k] * (m1[i] * m2[j] - m1[j] * m2[i]);
+      // développement selon la 4e colonne
+      const det = -r[0][3] * det3(r[1], r[2], r[3], 0, 1, 2) + r[1][3] * det3(r[0], r[2], r[3], 0, 1, 2) - r[2][3] * det3(r[0], r[1], r[3], 0, 1, 2) + r[3][3] * det3(r[0], r[1], r[2], 0, 1, 2);
+      const s = Math.max(...r.map((q) => q[3]));
+      return { det: -det, tol: 1e-9 * s * s * Math.sqrt(s) };
+    };
+    const inCircle3D = (a, b, c, e) => { // e dans le plan de abc : strictement dans le cercle circonscrit
+      const ab = sub(b, a), ac = sub(c, a), n = cross(ab, ac), n2 = dot(n, n);
+      if (n2 <= 0) return false;
+      const t1 = cross(n, ab).map((x) => x * dot(ac, ac)), t2 = cross(ac, n).map((x) => x * dot(ab, ab));
+      const cc = [a[0] + (t1[0] + t2[0]) / (2 * n2), a[1] + (t1[1] + t2[1]) / (2 * n2), a[2] + (t1[2] + t2[2]) / (2 * n2)];
+      const R2 = dot(sub(a, cc), sub(a, cc)), d2 = dot(sub(e, cc), sub(e, cc));
+      return d2 < R2 * (1 - 1e-9);
+    };
+    const T = []; // {v:[4], n:[4], dead}
+    const pos = (i) => P[i];
+    const conflict = (t, pi) => {
+      const k = t.v.indexOf(INF), e = P[pi];
+      if (k < 0) { const r = inSphere(pos(t.v[0]), pos(t.v[1]), pos(t.v[2]), pos(t.v[3]), e); return r.det > r.tol; }
+      const q = t.v.map((x) => (x === INF ? e : P[x]));
+      const o = orient(q[0], q[1], q[2], q[3]);
+      if (o > orientTol) return true;
+      if (o < -orientTol) return false;
+      const f = t.v.filter((x) => x !== INF);
+      return inCircle3D(P[f[0]], P[f[1]], P[f[2]], e);
+    };
+    // Tétraèdre de départ
+    let i1 = -1, i2 = -1, i3 = -1;
+    for (let i = 1; i < P.length && i1 < 0; i++) i1 = i;
+    for (let i = i1 + 1; i < P.length && i2 < 0; i++) { const c = cross(sub(P[i1], P[0]), sub(P[i], P[0])); if (dot(c, c) > orientTol * orientTol / (L * L)) i2 = i; }
+    for (let i = i2 + 1; i2 >= 0 && i < P.length && i3 < 0; i++) if (Math.abs(orient(P[0], P[i1], P[i2], P[i])) > orientTol) i3 = i;
+    if (i3 < 0) return { points: P, remap, tets: [], hull: [], inserted: 0, error: 'coplanaires' };
+    let base = [0, i1, i2, i3];
+    if (orient(P[0], P[i1], P[i2], P[i3]) < 0) base = [0, i2, i1, i3];
+    const link = (ids) => {
+      const m = new Map();
+      for (const id of ids) for (let i = 0; i < 4; i++) {
+        const key = T[id].v.filter((_, j) => j !== i).slice().sort((a, b) => a - b).join(',');
+        const o = m.get(key);
+        if (o) { T[id].n[i] = o[0]; T[o[0]].n[o[1]] = id; m.delete(key); } else m.set(key, [id, i]);
+      }
+    };
+    T.push({ v: base.slice(), n: [-1, -1, -1, -1], dead: false });
+    for (let i = 0; i < 4; i++) { const v = base.slice(); v[i] = INF; const a = (i + 1) % 4, b = (i + 2) % 4; [v[a], v[b]] = [v[b], v[a]]; T.push({ v, n: [-1, -1, -1, -1], dead: false }); }
+    link([0, 1, 2, 3, 4]);
+    const inserted = new Set(base);
+    let skipped = 0;
+    for (let pi = 0; pi < P.length; pi++) {
+      if (inserted.has(pi)) continue;
+      let seed = -1;
+      for (let t = 0; t < T.length && seed < 0; t++) if (!T[t].dead && conflict(T[t], pi)) seed = t;
+      if (seed < 0) { skipped++; continue; }
+      const cav = new Set([seed]), stack = [seed];
+      while (stack.length) { const t = stack.pop(); for (const n of T[t].n) if (n >= 0 && !cav.has(n) && conflict(T[n], pi)) { cav.add(n); stack.push(n); } }
+      const fresh = [];
+      for (const t of cav) for (let i = 0; i < 4; i++) {
+        const n = T[t].n[i];
+        if (cav.has(n)) continue;
+        const v = T[t].v.slice(); v[i] = pi;
+        const id = T.length; T.push({ v, n: [-1, -1, -1, -1], dead: false }); fresh.push(id);
+        T[id].n[i] = n;
+        const back = T[n].n.indexOf(t); T[n].n[back] = id;
+      }
+      for (const t of cav) T[t].dead = true;
+      link(fresh);
+      inserted.add(pi);
+    }
+    // Compactage : tétraèdres finis, voisins finis ou -1 (bord)
+    const alive = [], idx = new Map();
+    T.forEach((t, i) => { if (!t.dead && !t.v.includes(INF)) { idx.set(i, alive.length); alive.push(t); } });
+    const tets = alive.map((t) => ({ v: t.v.slice(), n: t.n.map((x) => (idx.has(x) ? idx.get(x) : -1)) }));
+    // Extraction : faces sans tétraèdre voisin, orientées vers l'extérieur
+    const hull = [];
+    for (const t of tets) for (let i = 0; i < 4; i++) {
+      if (t.n[i] >= 0) continue;
+      let f = t.v.filter((_, j) => j !== i);
+      if (orient(P[f[0]], P[f[1]], P[f[2]], P[t.v[i]]) > 0) f = [f[0], f[2], f[1]];
+      hull.push(f);
+    }
+    return { points: P, remap, tets, hull, inserted: inserted.size, skipped };
+  }
+
+  return { pk, unique, extent, cloud, hull, vertexSet, edgesOf, coplanarPairs, flipCoplanar, orient, normal, dot, sub, len, tetrahedralize };
 })();
 
 /* ---------- Vérifications d'une enveloppe 3D renvoyée par le C++ ---------- */
@@ -610,7 +715,7 @@ function runChecks3D(res, rawPoints) {
   const E = edges.size;
   add(used.length - E + F.length === 2, 'Euler : S − A + F = 2', `${used.length} − ${E} + ${F.length} = ${used.length - E + F.length}`, '');
   add(F.length === 2 * used.length - 4, 'Triangles : F = 2S − 4', `${F.length} = ${2 * used.length - 4}`, '');
-  if (c.edges) add(c.edges === E, 'Arêtes renvoyées = arêtes des faces', `${c.edges} / ${E}`, c.edges > E ? 'Des arêtes sans face restent dans OutEdges.' : '');
+  if (c.edges && res.kind !== 'tet3d') add(c.edges === E, 'Arêtes renvoyées = arêtes des faces', `${c.edges} / ${E}`, c.edges > E ? 'Des arêtes sans face restent dans OutEdges.' : '');
 
   const refVerts = Geo3.vertexSet(refFaces).map((i) => Geo3.pk(points[i])), outKeys = new Set(used.map((i) => Geo3.pk(V[i])));
   const missing = refVerts.filter((k) => !outKeys.has(k)).length;
@@ -627,5 +732,56 @@ function runChecks3D(res, rawPoints) {
   } else if (pairs.length) {
     add(null, 'Paires de faces coplanaires', `${pairs.length}`, 'Activer « Faces coplanaires » (partie 2) pour appeler ResolveCoplanarFaces et vérifier le critère de Delaunay 2D.');
   }
+  if (res.kind === 'tet3d') checkTetrahedra(res, points, refFaces, add, plural);
   return out;
+}
+
+/* ---------- Vérifications propres à la tétraédrisation de Delaunay (partie 3) ---------- */
+function checkTetrahedra(res, points, refFaces, add, plural) {
+  const V = res.verts, T = res.tets || [], L = Geo3.extent(points);
+  const vol = (a, b, c, d) => Geo3.orient(a, b, c, d) / 6;
+  add(T.length > 0, 'La fonction renvoie des tétraèdres', plural(T.length, 'tétraèdre'), T.length ? '' : 'Aucun tétraèdre alors que les points ont un volume.');
+  if (!T.length) return;
+  const badIdx = T.filter((t) => t.v.some((i) => i < 0 || i >= V.length) || t.n.some((j) => j < -1 || j >= T.length)).length;
+  add(badIdx === 0, 'Indices de sommets et de voisins valides', badIdx ? plural(badIdx, 'tétraèdre') : 'oui', '');
+  if (badIdx) return;
+
+  const flat = T.filter((t) => vol(V[t.v[0]], V[t.v[1]], V[t.v[2]], V[t.v[3]]) <= 1e-12 * L * L * L).length;
+  add(flat === 0, 'Tétraèdres orientés, volume positif', flat ? plural(flat, 'tétraèdre') : 'oui', flat ? 'Un tétraèdre est plat ou retourné : la cavité n\'était pas étoilée depuis le point inséré.' : '');
+
+  let oneWay = 0, wrongFace = 0;
+  T.forEach((t, ti) => t.n.forEach((nb, i) => {
+    if (nb < 0) return;
+    if (!T[nb].n.includes(ti)) { oneWay++; return; }
+    const face = t.v.filter((_, j) => j !== i);
+    if (!face.every((k) => T[nb].v.includes(k)) || T[nb].v.includes(t.v[i])) wrongFace++;
+  }));
+  add(oneWay === 0 && wrongFace === 0, 'Adjacence réciproque par face', oneWay || wrongFace ? `${oneWay} à sens unique · ${wrongFace} sans face commune` : 'oui', '');
+
+  const used = new Set(T.flatMap((t) => t.v));
+  add(used.size === points.length, 'Tous les points sont des sommets', `${used.size} / ${points.length}`, used.size < points.length ? 'Un point n\'a pas été inséré : aucun tétraèdre trouvé en conflit.' : '');
+
+  // Sphère vide : aucun point strictement dans la sphère circonscrite d'un tétraèdre
+  let notEmpty = 0;
+  for (const t of T) {
+    const [a, b, c, d] = t.v.map((i) => V[i]);
+    const A = [Geo3.sub(b, a), Geo3.sub(c, a), Geo3.sub(d, a)].map((q) => [q.x, q.y, q.z]);
+    const rhs = A.map((r) => (r[0] * r[0] + r[1] * r[1] + r[2] * r[2]) / 2);
+    const cr = (u, w) => [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+    const c12 = cr(A[1], A[2]), c20 = cr(A[2], A[0]), c01 = cr(A[0], A[1]), det = A[0][0] * c12[0] + A[0][1] * c12[1] + A[0][2] * c12[2];
+    if (!det) continue;
+    const x = [0, 1, 2].map((k) => (rhs[0] * c12[k] + rhs[1] * c20[k] + rhs[2] * c01[k]) / det);
+    const center = { x: a.x + x[0], y: a.y + x[1], z: a.z + x[2] }, r2 = x[0] * x[0] + x[1] * x[1] + x[2] * x[2];
+    if (points.some((p) => { const q = Geo3.sub(p, center); return Geo3.dot(q, q) < r2 * (1 - 1e-7); })) notEmpty++;
+  }
+  add(notEmpty === 0, 'Delaunay 3D : sphères circonscrites vides', notEmpty ? `${notEmpty} / ${T.length}` : `${T.length} / ${T.length}`, notEmpty ? 'Un point est dans la sphère d\'un tétraèdre : la cavité de Bowyer-Watson était incomplète.' : '');
+
+  const total = T.reduce((s, t) => s + vol(V[t.v[0]], V[t.v[1]], V[t.v[2]], V[t.v[3]]), 0);
+  const origin = { x: 0, y: 0, z: 0 };
+  const refVol = refFaces.reduce((s, f) => s + vol(origin, points[f[0]], points[f[1]], points[f[2]]), 0);
+  const gap = Math.abs(total - refVol) / Math.max(refVol, 1e-9);
+  add(gap < 1e-6, 'Volume total = volume de l\'enveloppe (sans trou ni chevauchement)', `${(100 * total / refVol).toFixed(4)} %`, gap >= 1e-6 ? 'Des tétraèdres se chevauchent ou il manque une région.' : '');
+
+  const single = T.reduce((s, t) => s + t.n.filter((nb) => nb < 0).length, 0);
+  add(single === res.faces.length, 'Enveloppe = faces à un seul tétraèdre', `${res.faces.length} / ${single}`, '');
 }

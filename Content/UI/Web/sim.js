@@ -34,7 +34,7 @@
       points3: [], nextId3: 1, result3: null, coplanar: false,
       orbit: { yaw: -35, pitch: 24, dist: 6000, target: { x: 0, y: 0, z: 0 } },
     };
-    const is3 = () => S.algo === 'hull3d';
+    const is3 = () => S.algo === 'hull3d' || S.algo === 'tet3d';
     const stub = location.hash === '#vide';
     const later = (fn) => setTimeout(fn, 0); // comme ExecuteJavascript : asynchrone
 
@@ -79,7 +79,17 @@
       const U = Geo3.unique(S.points3), n = S.points3.length, t0 = performance.now();
       const res = { algo: 'hull3d', kind: 'hull3d', call: S.coplanar ? 'ComputeIncrementalConvexHull3D + ResolveCoplanarFaces' : 'ComputeIncrementalConvexHull3D', ms: 0, n, seq: ++S.seq,
         firstId: n ? S.points3[0].id : 0, available: !stub, coplanar: S.coplanar, coplanarAvailable: !stub, verts: [], faces: [], counts: { vertices: 0, edges: 0, faces: 0, deleted: 0, badIndex: 0, nonFinite: 0 } };
-      if (U.length >= 4 && !stub) {
+      if (S.algo === 'tet3d') {
+        Object.assign(res, { algo: 'tet3d', kind: 'tet3d', call: 'UDelaunay3D::ComputeDelaunay3D', available: true, coplanar: true, tets: [] });
+        const D = U.length >= 4 ? Geo3.tetrahedralize(U) : null;
+        if (D && D.tets.length) {
+          res.verts = D.points;
+          res.faces = D.hull;
+          res.tets = D.tets.map((t) => [...t.v, ...t.n]);
+          const edges = new Set(D.tets.flatMap((t) => [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]].map(([a, b]) => Math.min(t.v[a], t.v[b]) + ',' + Math.max(t.v[a], t.v[b]))));
+          res.counts = { vertices: new Set(D.hull.flat()).size, edges: edges.size, faces: D.hull.length, tetrahedra: D.tets.length, skipped: n - D.points.length, deleted: 0, badIndex: 0, nonFinite: 0 };
+        }
+      } else if (U.length >= 4 && !stub) {
         let F = Geo3.hull(U);
         if (F) {
           if (S.coplanar) F = Geo3.flipCoplanar(U, F, Geo3.extent(U));
@@ -102,7 +112,7 @@
     const api = {
       ready() { later(() => window.onGeomState({ algo: S.algo, tool: S.tool, kernel: S.kernel })); changed(); },
       setalgorithm(id) {
-        const switched = (id === 'hull3d') !== is3();
+        const switched = (id === 'hull3d' || id === 'tet3d') !== is3();
         S.algo = id;
         if (switched) { S.hover = null; S.drag = null; sendPoints(); document.querySelector('.sim span:last-child').textContent = is3() ? 'Lvl de test · Perspective' : 'Lvl de test · Ortho'; }
         compute();

@@ -28,6 +28,7 @@
     <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
     <symbol id="i-present" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4M8 20h8"/><path d="m10 8 4 2-4 2z" fill="currentColor" stroke="none"/></symbol>
     <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+    <symbol id="i-tet3d" viewBox="0 0 24 24"><path d="M12 3 4 18h16z"/><path d="M12 3l1.5 11L4 18M13.5 14 20 18"/></symbol>
     <symbol id="i-hull3d" viewBox="0 0 24 24"><path d="M12 3 4 8l2.5 9.5L12 21l5.5-3.5L20 8z"/><path d="M12 3v9l-7.6-4M12 12l7.8-4M12 12l-5.5 5.5M12 12l5.5 5.5" opacity=".5"/></symbol>
   </defs>
 </svg>
@@ -67,10 +68,11 @@
         <button data-algo="voronoi" aria-pressed="false" title="ComputeVoronoiHalfPlanes (demi-plans) · touche 5"><svg><use href="#i-voronoi"/></svg><strong>Voronoï</strong><span>demi-plans</span><kbd>5</kbd></button>
       </div>
     </div>
-    <div class="row" title="Enveloppe convexe 3D, rendu final">
+    <div class="row" title="Enveloppe convexe 3D et tétraédrisation de Delaunay, rendu final">
       <span class="group">Espace 3D</span>
-      <div class="seg one" style="--c: var(--space)">
-        <button data-algo="hull3d" aria-pressed="false" title="UConvexHull3D::ComputeIncrementalConvexHull3D · touche 6"><svg><use href="#i-hull3d"/></svg><strong>Enveloppe 3D</strong><span>incrémentale</span><kbd>6</kbd></button>
+      <div class="seg" style="--c: var(--space)">
+        <button data-algo="hull3d" aria-pressed="false" title="UConvexHull3D::ComputeIncrementalConvexHull3D · touche 6"><svg><use href="#i-hull3d"/></svg><strong>Enveloppe 3D</strong><kbd>6</kbd></button>
+        <button data-algo="tet3d" aria-pressed="false" title="UDelaunay3D::ComputeDelaunay3D (Bowyer-Watson) · touche 7"><svg><use href="#i-tet3d"/></svg><strong>Tétraèdres</strong><kbd>7</kbd></button>
       </div>
     </div>
   </nav>
@@ -219,6 +221,7 @@
           <label class="toggle" style="--sw: var(--space)"><i></i><span>Faces éclairées</span><input type="checkbox" data-layer="faces" checked></label>
           <label class="toggle" style="--sw: var(--space)"><i></i><span>Texture des faces<small>Grille du monde, pour lire l'orientation et la taille des faces.</small></span><input type="checkbox" data-layer="texture"></label>
           <label class="toggle" style="--sw: #d6e0ff"><i></i><span>Arêtes</span><input type="checkbox" data-layer="wire" checked></label>
+          <label class="toggle" style="--sw: #7fe0b0"><i></i><span>Tétraèdres séparés<small>Mode Tétraèdres : chaque tétraèdre rétréci vers son centre, pour voir l'intérieur.</small></span><input type="checkbox" data-layer="cells" checked></label>
           <label class="toggle" style="--sw: var(--voronoi)"><i></i><span>Normales extérieures<small>Une flèche par face, depuis son centre.</small></span><input type="checkbox" data-layer="normals"></label>
           <label class="toggle" style="--sw: var(--ink)"><i></i><span>Étiquettes des points<small>Masquées au-delà de 80 points.</small></span><input type="checkbox" data-layer="labels" checked></label>
           <label class="toggle" style="--sw: var(--mute)"><i></i><span>Sol et ombre</span><input type="checkbox" data-layer="ground" checked></label>
@@ -323,7 +326,7 @@
       <div class="block">
         <h3>Partout</h3>
         <div class="keys">
-          <kbd data-wip>1 à 6</kbd><span data-wip>Jarvis · Graham · Incrémentale · Delaunay · Voronoï · Enveloppe 3D</span>
+          <kbd data-wip>1 à 7</kbd><span data-wip>Jarvis · Graham · Incrémentale · Delaunay · Voronoï · Enveloppe 3D · Tétraèdres</span>
           <kbd data-present-only>1 · 2 · 5 · 6</kbd><span data-present-only>Jarvis · Graham · Voronoï · Enveloppe 3D</span>
           <kbd>A · M · X</kbd><span>Ajouter · déplacer · supprimer</span>
           <kbd>Ctrl Z · Ctrl Y</kbd><span>Annuler · rétablir</span>
